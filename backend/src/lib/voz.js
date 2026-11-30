@@ -80,9 +80,14 @@ function variablesInicio({ contacto, lead, rol }) {
     primer = `¡Hola! ${cap(PRESENTACION)} ¿Con quién tengo el gusto?`
   }
 
+  // Nombre completo tal como está en el CRM (para no volver a preguntarlo)
+  const completo = [contacto?.nombre, contacto?.apellido].filter(Boolean).join(' ').trim()
+    .toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase())
+
   return {
     primer_mensaje: primer,
     nombre_cliente: nombre,
+    nombre_completo: completo,
     cliente_conocido: nombre ? 'si' : 'no',
     interes_previo: interes,
   }
@@ -94,6 +99,7 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1)
 const ETIQUETAS = {
   nombre: 'Nombre',
   ciudad: 'Ciudad',
+  comuna_interes: 'Comuna de interés',
   interes: 'Interés',
   presupuesto: 'Presupuesto',
   forma_pago: 'Forma de pago',

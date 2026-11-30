@@ -3,8 +3,9 @@
 //                                          para que Lucía salude por su nombre
 //   POST /api/public/voz/post-llamada   → webhook post-llamada: deja el resumen
 //                                          de CADA llamada en el lead (Actividad LLAMADA)
-// La agenda de reuniones usa POST /webhooks/webinar (estado=agenda) y los
-// rangos de precio GET /disponibilidad: no se duplican aquí.
+//   POST /api/public/voz/agendar        → agenda la reunión: identifica al cliente
+//                                          por TELÉFONO y delega en /webhooks/webinar
+// Los rangos de precio salen de GET /disponibilidad: no se duplican aquí.
 
 const prisma = require('../lib/prisma')
 const { notificarLead } = require('../lib/notifications')
@@ -14,6 +15,7 @@ const {
   variablesInicio, datosRecolectados, textoActividad,
 } = require('../lib/voz')
 const { splitNombre } = require('../lib/webinar')
+const { webhookWebinar } = require('./publicController')
 const { vincularCampana } = require('../lib/campanas')
 
 const CAMPANA_VOZ = 'Llamada IA Marcela'
@@ -65,6 +67,29 @@ const inicio = async (req, res) => {
     // Si esto falla la llamada no parte: mejor saludar sin nombre que cortar
     res.json({ type: 'conversation_initiation_client_data', dynamic_variables: variablesInicio({}) })
   }
+}
+
+// ─── POST /api/public/voz/agendar ─────────────────────────────────
+// Misma lógica que POST /webhooks/webinar (estado=agenda), pero el cliente se
+// identifica por el teléfono de la llamada. Antes el agente mandaba el nombre
+// "como lo entendió" ("Juan Valdez") y la dedup del webinar —teléfono + nombre
+// parecido— no reconocía al contacto ("Juan"): creaba contacto y lead duplicados.
+// Si el teléfono existe, se mandan el nombre y el correo tal como están en el CRM.
+const agendar = async (req, res) => {
+  const body = { ...(req.body || {}), estado: 'agenda' }
+  try {
+    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono }))
+    if (encontrado?.contacto) {
+      const c = encontrado.contacto
+      body.nombre = `${c.nombre || ''} ${c.apellido || ''}`.trim() || body.nombre
+      body.telefono = c.telefono || body.telefono
+      if (c.email) body.correo = c.email
+    }
+  } catch (err) {
+    console.error('[Voz agendar] búsqueda por teléfono:', err)
+  }
+  req.body = body
+  return webhookWebinar(req, res)
 }
 
 // ─── POST /api/public/voz/post-llamada ────────────────────────────
@@ -148,4 +173,4 @@ const postLlamada = async (req, res) => {
   }
 }
 
-module.exports = { inicio, postLlamada, soloKeyVoz }
+module.exports = { inicio, agendar, postLlamada, soloKeyVoz }

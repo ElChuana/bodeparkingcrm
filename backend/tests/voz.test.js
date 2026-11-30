@@ -53,9 +53,13 @@ test('variablesInicio: nombre en mayúsculas queda capitalizado', () => {
   assert.strictEqual(variablesInicio({ contacto: { nombre: 'ALEJANDRO' }, rol: 'saliente' }).nombre_cliente, 'Alejandro')
 })
 
+test('variablesInicio: nombre_completo capitalizado desde el CRM', () => {
+  assert.strictEqual(variablesInicio({ contacto: { nombre: 'JUAN', apellido: 'VALDIVIESO PÉREZ' }, rol: 'saliente' }).nombre_completo, 'Juan Valdivieso Pérez')
+})
+
 test('variablesInicio: desconocido trae todas las variables (vacías)', () => {
   const v = variablesInicio({})
-  assert.deepStrictEqual(Object.keys(v).sort(), ['cliente_conocido', 'interes_previo', 'nombre_cliente', 'primer_mensaje'])
+  assert.deepStrictEqual(Object.keys(v).sort(), ['cliente_conocido', 'interes_previo', 'nombre_cliente', 'nombre_completo', 'primer_mensaje'])
   assert.match(v.primer_mensaje, /¿Con quién tengo el gusto\?/)
   assert.strictEqual(v.nombre_cliente, '')
 })

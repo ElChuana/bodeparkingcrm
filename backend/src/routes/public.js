@@ -8,7 +8,7 @@ const {
   crearLead, disponibilidad, webhookWebinar,
   listarKeys, crearKey, desactivarKey, eliminarKey,
 } = require('../controllers/publicController')
-const { inicio: vozInicio, postLlamada: vozPostLlamada, soloKeyVoz } = require('../controllers/vozController')
+const { inicio: vozInicio, agendar: vozAgendar, postLlamada: vozPostLlamada, soloKeyVoz } = require('../controllers/vozController')
 
 // Tope por API Key (o por IP si la key es inválida). Holgado frente al tráfico
 // real —decenas de requests/hora— pero corta un flood con la key filtrada.
@@ -28,6 +28,7 @@ router.post('/webhooks/webinar', logIntegracion, autenticarApiKey, limiteEscritu
 // nombre): solo la key del agente. /voz/post-llamada no usa API Key: lo firma
 // ElevenLabs con HMAC (ELEVENLABS_WEBHOOK_SECRET).
 router.post('/voz/inicio',       logIntegracion, autenticarApiKey, bloquearSoloEscritura, soloKeyVoz, limiteLectura, vozInicio)
+router.post('/voz/agendar',      logIntegracion, autenticarApiKey, soloKeyVoz, limiteEscritura, vozAgendar)
 router.post('/voz/post-llamada', logIntegracion, limiteEscritura, vozPostLlamada)
 
 // Gestión de API Keys (requiere JWT normal, solo gerencia)
