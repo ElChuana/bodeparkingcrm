@@ -14,7 +14,7 @@ const { VOZ_API_KEY_NOMBRE, VENDEDOR_FALLBACK_ID } = require('../config')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, textoActividad,
-  etapaTrasLlamada, ETIQUETA_RESULTADO,
+  etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento,
 } = require('../lib/voz')
 const { splitNombre, parsearFechaHoraCita } = require('../lib/webinar')
 const { webhookWebinar } = require('./publicController')
@@ -147,6 +147,29 @@ const rellamada = async (req, res) => {
   }
 }
 
+// LLAMADA futura en el calendario del vendedor asignado (o Felix). Idempotente por conversación.
+async function crearSeguimientoVendedor({ lead, contacto }, clasif, convId) {
+  const marca = `[seguimiento ${convId || 's/id'}]`
+  const ya = await prisma.actividad.findFirst({ where: { leadId: lead.id, descripcion: { contains: marca } }, select: { id: true } })
+  if (ya) return
+  const responsable = lead.vendedorId || VENDEDOR_FALLBACK_ID
+  const fecha = proximoSeguimiento()
+  const porque = clasif.categoria === 'rellamar' ? 'pidió que lo llamen (sin fecha)' : 'mostró interés'
+  await prisma.actividad.create({
+    data: {
+      leadId: lead.id, usuarioId: responsable, tipo: 'LLAMADA', fecha,
+      descripcion: `📞 Llamar al cliente — habló con Marcela (IA) y ${porque}${clasif.motivo ? `: ${clasif.motivo}` : ''}. ${marca}`,
+    },
+  })
+  const nombre = `${contacto.nombre || ''} ${contacto.apellido || ''}`.trim()
+  await prisma.notificacion.create({
+    data: {
+      usuarioId: responsable, tipo: 'ACTIVIDAD_EN_LEAD', referenciaId: lead.id, referenciaTipo: 'lead',
+      mensaje: `📞 Llamar a ${nombre}: habló con Marcela y ${porque} (${textoFechaChile(fecha)})`,
+    },
+  })
+}
+
 // Mismo formato de nota que el cambio de etapa manual ("Etapa cambiada: X → Y")
 async function moverEtapaPorLlamada(lead, mov, motivoTxt) {
   await prisma.lead.update({
@@ -244,6 +267,12 @@ const postLlamada = async (req, res) => {
       await moverEtapaPorLlamada(leadActual, mov, ETIQUETA_RESULTADO[resLlamada])
     }
 
+    // Tarea para el vendedor (o Felix): llamar al cliente que mostró interés
+    const rellamadaAgendada = clasif.fuente === 'reglas' && resLlamada === 'rellamar'
+    if (necesitaSeguimiento(resLlamada, rellamadaAgendada)) {
+      await crearSeguimientoVendedor(encontrado, clasif, convId)
+    }
+
     const nombreLead = `${encontrado.contacto.nombre || ''} ${encontrado.contacto.apellido || ''}`.trim()
     if (leadNuevo) {
       await notificarLead({ leadId: encontrado.lead.id, tipo: 'LEAD_NUEVO', mensaje: `📞 Nuevo lead por llamada a Marcela: ${nombreLead}` })
@@ -262,4 +291,4 @@ const postLlamada = async (req, res) => {
   }
 }
 
-module.exports = { inicio, agendar, rellamada, postLlamada, soloKeyVoz, moverEtapaPorLlamada }
+module.exports = { inicio, agendar, rellamada, postLlamada, soloKeyVoz, moverEtapaPorLlamada, crearSeguimientoVendedor }

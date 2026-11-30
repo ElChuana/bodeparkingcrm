@@ -3,7 +3,7 @@ const assert = require('node:assert')
 const crypto = require('crypto')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
-  variablesInicio, datosRecolectados, textoActividad, etapaTrasLlamada,
+  variablesInicio, datosRecolectados, textoActividad, etapaTrasLlamada, necesitaSeguimiento, proximoSeguimiento,
 } = require('../src/lib/voz')
 
 // Agente de voz Lucía (ElevenLabs) — /api/public/voz/*
@@ -122,4 +122,27 @@ test('etapaTrasLlamada: solo mueve etapas tempranas', () => {
 
 test('etapaTrasLlamada: número equivocado → PERDIDO', () => {
   assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'numero_equivocado'), { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Número equivocado' })
+})
+
+// ─── Seguimiento del vendedor ─────────────────────────────────────
+test('necesitaSeguimiento: interesado siempre; rellamar solo sin fecha agendada', () => {
+  assert.strictEqual(necesitaSeguimiento('interesado', false), true)
+  assert.strictEqual(necesitaSeguimiento('rellamar', false), true)
+  assert.strictEqual(necesitaSeguimiento('rellamar', true), false)
+  for (const c of ['reunion_agendada', 'no_interesado', 'no_contactar', 'numero_equivocado', 'sin_respuesta']) {
+    assert.strictEqual(necesitaSeguimiento(c, false), false)
+  }
+})
+
+test('proximoSeguimiento: en horario +1 h; tarde/fin de semana → día hábil 10:00', () => {
+  // lun 30-nov 11:00 Chile (14:00 UTC) → 12:00 Chile
+  assert.strictEqual(proximoSeguimiento(new Date('2026-11-30T14:00:00Z')).toISOString(), '2026-11-30T15:00:00.000Z')
+  // lun 18:30 Chile → mar 10:00 Chile (13:00 UTC)
+  assert.strictEqual(proximoSeguimiento(new Date('2026-11-30T21:30:00Z')).toISOString(), '2026-12-01T13:00:00.000Z')
+  // vie 4-dic 20:00 Chile → lun 7-dic 10:00
+  assert.strictEqual(proximoSeguimiento(new Date('2026-12-04T23:00:00Z')).toISOString(), '2026-12-07T13:00:00.000Z')
+  // sáb 5-dic 11:00 → lun 7-dic 10:00
+  assert.strictEqual(proximoSeguimiento(new Date('2026-12-05T14:00:00Z')).toISOString(), '2026-12-07T13:00:00.000Z')
+  // lun 07:30 Chile → 09:00 (no antes del horario)
+  assert.strictEqual(proximoSeguimiento(new Date('2026-11-30T10:30:00Z')).toISOString(), '2026-11-30T12:00:00.000Z')
 })

@@ -4,6 +4,7 @@
 
 const crypto = require('crypto')
 const { normalizarTelefono } = require('./webinar')
+const { desdeHoraChile } = require('./fechaChile')
 const { etiquetaCategoria } = require('./clasificarLlamada')
 
 // ─── Firma de los webhooks post-llamada ───────────────────────────
@@ -194,6 +195,38 @@ function etapaTrasLlamada(etapa, resultado) {
   }
 }
 
+// ─── Tarea de seguimiento para el vendedor ────────────────────────
+// Tras una conversación con interés, el vendedor (o Felix) debe llamar al cliente.
+// interesado → siempre · rellamar → solo si Marcela NO dejó ya la llamada
+// agendada con fecha (herramienta agendar_llamada_de_vuelta). Reunión agendada
+// ya tiene su Visita; no contesta / no interesado / no llamar → nada.
+function necesitaSeguimiento(categoria, rellamadaAgendada) {
+  if (categoria === 'interesado') return true
+  if (categoria === 'rellamar') return !rellamadaAgendada
+  return false
+}
+
+// Cuándo dejar la tarea: dentro del horario de oficina (L-V 9:00–19:00 Chile).
+// Si queda tiempo hoy, en 1 hora; si no, el siguiente día hábil a las 10:00.
+function proximoSeguimiento(ahora = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Santiago', hourCycle: 'h23', weekday: 'short',
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+  }).formatToParts(ahora).map(x => [x.type, x.value]))
+  const dia = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[p.weekday]
+  const min = Number(p.hour) * 60 + Number(p.minute)
+  if (dia >= 1 && dia <= 5 && min + 60 <= 19 * 60) {
+    return new Date(Math.max(ahora.getTime() + 60 * 60_000, desdeHoraChile(+p.year, +p.month, +p.day, 9, 0).getTime()))
+  }
+  // siguiente día hábil a las 10:00 (hora de Chile)
+  let y = +p.year, m = +p.month, d = +p.day, dd = dia
+  do {
+    const sig = new Date(Date.UTC(y, m - 1, d + 1))
+    y = sig.getUTCFullYear(); m = sig.getUTCMonth() + 1; d = sig.getUTCDate(); dd = sig.getUTCDay()
+  } while (dd === 0 || dd === 6)
+  return desdeHoraChile(y, m, d, 10, 0)
+}
+
 const ETIQUETA_RESULTADO = {
   reunion_agendada: 'agendó reunión', rellamar: 'pidió que lo llamen otro día', interesado: 'conversó / interesado',
   no_interesado: 'no le interesa', no_contactar: 'pidió no ser contactado', numero_equivocado: 'número equivocado',
@@ -201,7 +234,7 @@ const ETIQUETA_RESULTADO = {
 }
 
 module.exports = {
-  etapaTrasLlamada, ETIQUETA_RESULTADO,
+  etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento,
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, contesto, textoActividad,
 }
