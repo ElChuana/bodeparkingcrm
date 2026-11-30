@@ -58,7 +58,9 @@ function telefonosDelEvento(evento) {
 // ─── Variables para el agente ─────────────────────────────────────
 // El primer mensaje del agente es `{{primer_mensaje}}`. Toda variable
 // declarada en el agente debe venir siempre (aunque sea vacía).
-const PRESENTACION = 'te habla Lucía, la asistente virtual de BodeParking.'
+// Nombre con que se presenta el agente (se puede cambiar sin tocar código)
+const NOMBRE_AGENTE = process.env.VOZ_NOMBRE_AGENTE || 'Marcela'
+const PRESENTACION = `te habla ${NOMBRE_AGENTE}, la asistente virtual de BodeParking.`
 
 function variablesInicio({ contacto, lead, rol }) {
   // Primer nombre en formato "Alejandro" (muchos contactos vienen en MAYÚSCULAS)
@@ -131,13 +133,13 @@ function textoActividad(evento) {
 
   if (tipo === 'call_initiation_failure') {
     const motivo = MOTIVOS_FALLA[data.failure_reason] || data.failure_reason || 'sin motivo'
-    return { resultado: 'NO_CONTESTO', descripcion: `🤖 Lucía (IA) llamó: ${motivo}. ${marca}` }
+    return { resultado: 'NO_CONTESTO', descripcion: `🤖 Marcela (IA) llamó: ${motivo}. ${marca}` }
   }
 
   const habla = contesto(evento)
   const lineas = []
   const dur = duracionTexto(data.metadata?.call_duration_secs)
-  lineas.push(`🤖 Llamada de Lucía (IA)${dur ? ` · ${dur}` : ''}${habla ? '' : ' · el cliente no habló'}`)
+  lineas.push(`🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}${habla ? '' : ' · el cliente no habló'}`)
   const resumen = data.analysis?.transcript_summary?.trim()
   if (resumen) lineas.push(`Resumen: ${resumen}`)
   const datos = datosRecolectados(evento)

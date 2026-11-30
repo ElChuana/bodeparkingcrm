@@ -44,7 +44,7 @@ test('telefonosDelEvento: falla SIP usa to_number/from_number', () => {
 test('variablesInicio: saliente con nombre e interés', () => {
   const v = variablesInicio({ contacto: { nombre: 'María José' }, lead: { unidadInteres: { tipo: 'BODEGA' } }, rol: 'saliente' })
   assert.strictEqual(v.nombre_cliente, 'María')
-  assert.match(v.primer_mensaje, /^¡Hola, María! Te habla Lucía/)
+  assert.match(v.primer_mensaje, /^¡Hola, María! Te habla Marcela/)
   assert.match(v.primer_mensaje, /invertir en bodegas\./)
   assert.strictEqual(v.cliente_conocido, 'si')
 })

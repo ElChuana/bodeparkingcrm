@@ -16,7 +16,7 @@ const {
 const { splitNombre } = require('../lib/webinar')
 const { vincularCampana } = require('../lib/campanas')
 
-const CAMPANA_VOZ = 'Llamada IA Lucía'
+const CAMPANA_VOZ = 'Llamada IA Marcela'
 
 // Contacto (con su lead más reciente) para alguno de los teléfonos candidatos.
 // Se compara por los últimos 9 dígitos, igual que la dedup del webinar.
@@ -132,11 +132,11 @@ const postLlamada = async (req, res) => {
 
     const nombreLead = `${encontrado.contacto.nombre || ''} ${encontrado.contacto.apellido || ''}`.trim()
     if (leadNuevo) {
-      await notificarLead({ leadId: encontrado.lead.id, tipo: 'LEAD_NUEVO', mensaje: `📞 Nuevo lead por llamada a Lucía: ${nombreLead}` })
+      await notificarLead({ leadId: encontrado.lead.id, tipo: 'LEAD_NUEVO', mensaje: `📞 Nuevo lead por llamada a Marcela: ${nombreLead}` })
     } else if (resultado === 'CONTESTO') {
       await notificarLead({
         leadId: encontrado.lead.id, tipo: 'ACTIVIDAD_EN_LEAD', soloAVendedor: true,
-        mensaje: `🤖 Lucía habló con ${nombreLead} — revisa el resumen en el lead`,
+        mensaje: `🤖 Marcela habló con ${nombreLead} — revisa el resumen en el lead`,
       })
     }
 
