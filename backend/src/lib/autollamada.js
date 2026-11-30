@@ -200,6 +200,51 @@ async function llamarManual(leadId, usuario) {
   return { ok: true, numero }
 }
 
+// ─── Estado de la última llamada manual (para el indicador del botón) ───
+// La API de ElevenLabs no dice el teléfono en el listado: se revisan las
+// conversaciones que partieron después del clic y se busca la del número.
+async function elevenGet(ruta) {
+  const r = await fetch(`https://api.elevenlabs.io/v1/convai/${ruta}`, {
+    headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY }, signal: AbortSignal.timeout(10_000),
+  })
+  if (!r.ok) throw new Error(`ElevenLabs HTTP ${r.status}`)
+  return JSON.parse(await r.text())
+}
+
+async function estadoLlamadaManual(leadId) {
+  const nota = await prisma.interaccion.findFirst({
+    where: { leadId, descripcion: { contains: MARCA_MANUAL }, fecha: { gte: new Date(Date.now() - 20 * 60_000) } },
+    orderBy: { fecha: 'desc' }, select: { fecha: true, descripcion: true },
+  })
+  if (!nota) return { estado: 'ninguna' }
+  if (nota.descripcion.startsWith('⚠️')) return { estado: 'fallo', mensaje: nota.descripcion.replace(MARCA_MANUAL, '').trim() }
+
+  const lead = await prisma.lead.findUnique({ where: { id: leadId }, select: { contacto: { select: { telefono: true } } } })
+  const numero = aE164Chile(lead?.contacto?.telefono)
+  const desde = Math.floor(nota.fecha.getTime() / 1000) - 60
+  const lista = await elevenGet(`conversations?agent_id=${encodeURIComponent(process.env.ELEVENLABS_AGENT_ID)}&page_size=10`)
+  const candidatas = (lista.conversations || []).filter(c => c.start_time_unix_secs >= desde)
+  for (const c of candidatas.slice(0, 4)) {
+    const d = await elevenGet(`conversations/${c.conversation_id}`)
+    if (d.metadata?.phone_call?.external_number !== numero) continue
+    const turnos = d.transcript || []
+    const contesto = turnos.some(t => t.role === 'user' && String(t.message || '').trim())
+    const dur = d.metadata?.call_duration_secs || 0
+    let estado
+    if (d.status === 'failed') estado = 'fallo'
+    else if (d.status === 'done') estado = 'terminada'
+    else if (d.status === 'processing') estado = 'procesando'
+    else estado = turnos.length ? 'en_curso' : 'sonando'
+    return {
+      estado, contesto, duracionSeg: dur,
+      inicio: (d.metadata?.start_time_unix_secs || 0) * 1000,
+      resumen: d.analysis?.transcript_summary || null,
+      mensaje: d.metadata?.error?.reason || null,
+    }
+  }
+  return { estado: 'marcando' }
+}
+
 // Para usar justo después de crear un lead: no bloquea la respuesta HTTP
 function autollamarEnSegundoPlano(leadId) {
   setImmediate(() => autollamarLead(leadId).then(r => console.log('[Autollamada]', leadId, r)))
@@ -234,5 +279,5 @@ async function leadsPendientes(limite = 3) {
 
 module.exports = {
   MARCA, HORARIO, horaChile, dentroDeHorario, aE164Chile, motivoNoLlamar,
-  autollamarLead, autollamarEnSegundoPlano, leadsPendientes, llamarManual,
+  autollamarLead, autollamarEnSegundoPlano, leadsPendientes, llamarManual, estadoLlamadaManual,
 }

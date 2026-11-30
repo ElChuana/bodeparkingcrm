@@ -171,47 +171,100 @@ function enHorarioMarcela() {
   return false
 }
 
+// Estado de la llamada de Marcela, en vivo (consulta cada 4 s mientras dura)
+const ESTADO_MARCELA = {
+  marcando:   { color: 'processing', texto: 'Marcando…' },
+  sonando:    { color: 'processing', texto: 'Sonando…' },
+  en_curso:   { color: 'green',      texto: 'En conversación' },
+  procesando: { color: 'gold',       texto: 'Terminó · generando resumen…' },
+  terminada:  { color: 'default',    texto: 'Terminó' },
+  fallo:      { color: 'red',        texto: 'No se pudo llamar' },
+  desconocido:{ color: 'default',    texto: 'Sin información' },
+}
+const FINALES = ['terminada', 'fallo', 'ninguna']
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+
+function EstadoLlamadaMarcela({ leadId, activo, onFin }) {
+  const qc = useQueryClient()
+  const [ahora, setAhora] = useState(() => Date.now())
+  const { data } = useQuery({
+    queryKey: ['marcela-estado', leadId],
+    queryFn: () => api.get(`/voz/llamada/${leadId}`).then(r => r.data),
+    enabled: activo,
+    refetchInterval: (q) => (FINALES.includes(q.state.data?.estado) ? false : 4000),
+  })
+  useEffect(() => {
+    if (data?.estado !== 'en_curso') return
+    const t = setInterval(() => setAhora(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [data?.estado])
+  useEffect(() => {
+    if (data && FINALES.includes(data.estado)) {
+      qc.invalidateQueries({ queryKey: ['lead', leadId] })
+      qc.invalidateQueries({ queryKey: ['actividades-cal'] })
+    }
+  }, [data?.estado])
+  if (!activo || !data || data.estado === 'ninguna') return null
+  const e = ESTADO_MARCELA[data.estado] || ESTADO_MARCELA.desconocido
+  let texto = e.texto
+  if (data.estado === 'en_curso' && data.inicio) texto += ` · ${mmss(Math.max(0, Math.round((ahora - data.inicio) / 1000)))}`
+  if (data.estado === 'terminada') texto += data.contesto ? ` · contestó (${mmss(data.duracionSeg)})` : ' · no contestó'
+  return (
+    <Tooltip title={data.resumen || data.mensaje || 'Marcela (IA)'}>
+      <Tag color={e.color} closable={FINALES.includes(data.estado)} onClose={onFin} style={{ marginInlineEnd: 0, padding: '4px 8px', fontSize: 13 }}>
+        🤖 {texto}
+      </Tag>
+    </Tooltip>
+  )
+}
+
 // Botón "Llamar con Marcela" (agente de voz) — por ahora solo GERENTE
 function BotonMarcela({ lead }) {
   const qc = useQueryClient()
   const { message } = App.useApp()
+  const [seguir, setSeguir] = useState(false)
   const tel = lead.contacto?.telefono
   const llamar = useMutation({
     mutationFn: () => api.post(`/voz/llamar/${lead.id}`),
     onSuccess: (r) => {
-      message.success(`Marcela está llamando a ${r.data.numero}. El resultado quedará en las actividades.`)
+      message.success(`Marcela está llamando a ${r.data.numero}`)
+      qc.removeQueries({ queryKey: ['marcela-estado', lead.id] })
+      setSeguir(true)
       qc.invalidateQueries({ queryKey: ['lead', lead.id] })
     },
     onError: err => message.error(err.response?.data?.error || 'No se pudo iniciar la llamada'),
   })
   const fuera = !enHorarioMarcela()
   return (
-    <Popconfirm
-      title="¿Llamar con Marcela?"
-      description={<div style={{ maxWidth: 260 }}>
-        Marcela (IA) llamará ahora a {lead.contacto?.nombre} al {tel || 'teléfono del lead'}.
-        {fuera && <div style={{ color: '#d97706', marginTop: 6 }}>⚠️ Estás fuera del horario de llamadas (L-V 9–20, sáb 10–14).</div>}
-      </div>}
-      okText="Llamar"
-      cancelText="Cancelar"
-      onConfirm={() => llamar.mutate()}
-      disabled={!tel}
-    >
-      <Tooltip title={tel ? 'Llamar con Marcela (IA)' : 'El lead no tiene teléfono'}>
-        <Button
-          shape="circle"
-          size="large"
-          disabled={!tel}
-          loading={llamar.isPending}
-          icon={<RobotOutlined style={{ fontSize: 22 }} />}
-          style={{
-            width: 48, height: 48,
-            background: tel ? '#7c3aed' : undefined, borderColor: tel ? '#7c3aed' : undefined, color: tel ? '#fff' : undefined,
-            boxShadow: tel ? '0 4px 12px -2px #7c3aed88' : undefined
-          }}
-        />
-      </Tooltip>
-    </Popconfirm>
+    <Space size={8}>
+      <Popconfirm
+        title="¿Llamar con Marcela?"
+        description={<div style={{ maxWidth: 260 }}>
+          Marcela (IA) llamará ahora a {lead.contacto?.nombre} al {tel || 'teléfono del lead'}.
+          {fuera && <div style={{ color: '#d97706', marginTop: 6 }}>⚠️ Estás fuera del horario de llamadas (L-V 9–20, sáb 10–14).</div>}
+        </div>}
+        okText="Llamar"
+        cancelText="Cancelar"
+        onConfirm={() => llamar.mutate()}
+        disabled={!tel}
+      >
+        <Tooltip title={tel ? 'Llamar con Marcela (IA)' : 'El lead no tiene teléfono'}>
+          <Button
+            shape="circle"
+            size="large"
+            disabled={!tel}
+            loading={llamar.isPending}
+            icon={<RobotOutlined style={{ fontSize: 22 }} />}
+            style={{
+              width: 48, height: 48,
+              background: tel ? '#7c3aed' : undefined, borderColor: tel ? '#7c3aed' : undefined, color: tel ? '#fff' : undefined,
+              boxShadow: tel ? '0 4px 12px -2px #7c3aed88' : undefined
+            }}
+          />
+        </Tooltip>
+      </Popconfirm>
+      <EstadoLlamadaMarcela leadId={lead.id} activo={seguir} onFin={() => setSeguir(false)} />
+    </Space>
   )
 }
 
