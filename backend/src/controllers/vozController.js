@@ -1,6 +1,7 @@
 // Agente de voz "Lucía" (ElevenLabs ElevenAgents) ↔ CRM.
 //   POST /api/public/voz/inicio         → webhook de inicio: nombre del cliente
 //                                          para que Lucía salude por su nombre
+//   POST /api/public/voz/rellamada      → "llámame el jueves": LLAMADA futura en el calendario del vendedor
 //   POST /api/public/voz/post-llamada   → webhook post-llamada: deja el resumen
 //                                          de CADA llamada en el lead (Actividad LLAMADA)
 //   POST /api/public/voz/agendar        → agenda la reunión: identifica al cliente
@@ -9,16 +10,20 @@
 
 const prisma = require('../lib/prisma')
 const { notificarLead } = require('../lib/notifications')
-const { VOZ_API_KEY_NOMBRE } = require('../config')
+const { VOZ_API_KEY_NOMBRE, VENDEDOR_FALLBACK_ID } = require('../config')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, textoActividad,
 } = require('../lib/voz')
-const { splitNombre } = require('../lib/webinar')
+const { splitNombre, parsearFechaHoraCita } = require('../lib/webinar')
 const { webhookWebinar } = require('./publicController')
 const { vincularCampana } = require('../lib/campanas')
 
 const CAMPANA_VOZ = 'Llamada IA Marcela'
+
+const textoFechaChile = (d) =>
+  `${d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long' })} a las ` +
+  d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' })
 
 // Contacto (con su lead más reciente) para alguno de los teléfonos candidatos.
 // Se compara por los últimos 9 dígitos, igual que la dedup del webinar.
@@ -90,6 +95,54 @@ const agendar = async (req, res) => {
   }
   req.body = body
   return webhookWebinar(req, res)
+}
+
+// ─── POST /api/public/voz/rellamada ───────────────────────────────
+// El cliente pidió que lo llamen otro día ("llámame el jueves en la tarde").
+// Queda como Actividad LLAMADA FUTURA del vendedor asignado (o Felix, el
+// fallback, si el lead no tiene): aparece en su calendario. No asigna el lead.
+// Body: telefono (variable de la llamada), inicio "AAAA-MM-DDTHH:MM" hora Chile, notas
+const rellamada = async (req, res) => {
+  const body = req.body || {}
+  try {
+    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono }))
+    if (!encontrado?.lead) return res.status(404).json({ ok: false, error: 'No encontré el lead de este teléfono.' })
+    const fechaHora = parsearFechaHoraCita({ inicio: body.inicio })
+    if (!fechaHora) return res.status(400).json({ ok: false, error: 'inicio debe venir como AAAA-MM-DDTHH:MM (hora de Chile).' })
+
+    const { lead, contacto } = encontrado
+    const responsable = lead.vendedorId || VENDEDOR_FALLBACK_ID
+    const notas = String(body.notas || '').trim()
+    const cuando = textoFechaChile(fechaHora)
+
+    // Reenvío de la misma herramienta en la misma llamada → no duplicar
+    const ya = await prisma.actividad.findFirst({
+      where: { leadId: lead.id, tipo: 'LLAMADA', fecha: fechaHora, resultado: null, descripcion: { startsWith: '📞 Llamar de vuelta' } },
+      select: { id: true },
+    })
+    if (!ya) {
+      await prisma.actividad.create({
+        data: {
+          leadId: lead.id,
+          usuarioId: responsable,
+          tipo: 'LLAMADA',
+          fecha: fechaHora,
+          descripcion: `📞 Llamar de vuelta — lo pidió el cliente a Marcela (IA)${notas ? `: ${notas}` : ''}`,
+        },
+      })
+      const nombre = `${contacto.nombre || ''} ${contacto.apellido || ''}`.trim()
+      await prisma.notificacion.create({
+        data: {
+          usuarioId: responsable, tipo: 'ACTIVIDAD_EN_LEAD', referenciaId: lead.id, referenciaTipo: 'lead',
+          mensaje: `📞 ${nombre} pidió que lo llamen el ${cuando} (agendado por Marcela)`,
+        },
+      })
+    }
+    res.json({ ok: true, leadId: lead.id, fechaHoraChile: cuando, mensaje: `Llamada de vuelta agendada para el ${cuando}.` })
+  } catch (err) {
+    console.error('[Voz rellamada]', err)
+    res.status(500).json({ ok: false, error: 'Error interno al agendar la llamada de vuelta.' })
+  }
 }
 
 // ─── POST /api/public/voz/post-llamada ────────────────────────────
@@ -173,4 +226,4 @@ const postLlamada = async (req, res) => {
   }
 }
 
-module.exports = { inicio, agendar, postLlamada, soloKeyVoz }
+module.exports = { inicio, agendar, rellamada, postLlamada, soloKeyVoz }
