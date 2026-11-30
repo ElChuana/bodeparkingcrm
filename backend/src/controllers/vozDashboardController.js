@@ -69,7 +69,7 @@ const dashboard = async (req, res) => {
     const autosOk = autos.filter(a => !a.descripcion.startsWith('⚠️'))
     const respuestaMin = autosOk
       .map(a => (a.fecha - a.lead.creadoEn) / 60000)
-      .filter(m => Number.isFinite(m) && m >= 0)
+      .filter(m => Number.isFinite(m) && m >= 0 && m <= 1440) // reactivados: creadoEn es antiguo, no mide respuesta
       .sort((a, b) => a - b)
 
     // Serie diaria

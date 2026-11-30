@@ -1,7 +1,8 @@
 // Llamada automática de Marcela (agente de voz ElevenLabs) a cada lead NUEVO.
 //
 // - Al crear un lead por POST /api/public/leads (formulario web, conector Meta)
-//   se llama al instante si estamos en horario de llamadas. Los de WEBINAR no se llaman.
+//   se llama al instante si estamos en horario de llamadas. Igual con los
+//   REACTIVADOS (lead frío que vuelve a dejar sus datos). Los de WEBINAR no se llaman.
 // - Fuera de horario no se llama: el job `autollamadas` (cada 10 min) toma los
 //   leads pendientes cuando se abre la ventana.
 // - Cada lead se llama UNA sola vez: antes de marcar se deja una NOTA con la
@@ -45,10 +46,14 @@ function aE164Chile(tel) {
   return '+56' + String(tel).replace(/\D/g, '').slice(-9)
 }
 
+const ETAPAS_LLAMABLES = ['NUEVO', 'REACTIVADO']
+const TEXTO_REACTIVADO = 'Lead REACTIVADO' // nota que deja el reingreso (publicController)
+
 // ¿Es llamable este lead? Devuelve el motivo si no.
 function motivoNoLlamar({ lead, contacto }) {
   if (!lead || !contacto) return 'sin lead'
-  if (lead.etapa !== 'NUEVO') return `etapa ${lead.etapa}`
+  // NUEVO = primera vez · REACTIVADO = estaba frío (perdido/no contesta) y volvió a dejar sus datos
+  if (!ETAPAS_LLAMABLES.includes(lead.etapa)) return `etapa ${lead.etapa}`
   // Los leads de webinar NO se llaman (decisión de gerencia, 30-nov-2026)
   if (lead.campanaRef?.esWebinar || /webinar/i.test(lead.campana || '')) return 'lead de webinar'
   if (!aE164Chile(contacto.telefono)) return 'teléfono no es celular chileno'
@@ -90,7 +95,18 @@ async function autollamarLead(leadId) {
     const motivo = motivoNoLlamar({ lead, contacto: lead?.contacto })
     if (motivo) return `no se llama: ${motivo}`
 
-    const ya = await prisma.interaccion.findFirst({ where: { leadId, descripcion: { contains: MARCA } }, select: { id: true } })
+    // Una llamada por ENTRADA: un NUEVO se llama una vez; un REACTIVADO se
+    // vuelve a llamar solo si no se llamó después de su última reactivación.
+    let desde = new Date(0)
+    if (lead.etapa === 'REACTIVADO') {
+      const reac = await prisma.interaccion.findFirst({
+        where: { leadId, descripcion: { contains: TEXTO_REACTIVADO } },
+        orderBy: { fecha: 'desc' }, select: { fecha: true },
+      })
+      if (!reac) return 'no se llama: reactivado sin nota de reingreso'
+      desde = reac.fecha
+    }
+    const ya = await prisma.interaccion.findFirst({ where: { leadId, descripcion: { contains: MARCA }, fecha: { gte: desde } }, select: { id: true } })
     if (ya) return 'ya llamado'
 
     const numero = aE164Chile(lead.contacto.telefono)
@@ -170,24 +186,31 @@ function autollamarEnSegundoPlano(leadId) {
   setImmediate(() => autollamarLead(leadId).then(r => console.log('[Autollamada]', leadId, r)))
 }
 
-// Leads NUEVOS de los últimos 3 días que todavía no se han llamado (para el job)
+// Leads por llamar (para el job): NUEVOS de los últimos 3 días y REACTIVADOS
+// cuya reactivación fue en los últimos 3 días. autollamarLead revisa el resto
+// (webinar, teléfono, si ya se llamó después de la reactivación).
 async function leadsPendientes(limite = 3) {
   const desde = new Date(Date.now() - 3 * 24 * 3600 * 1000)
   const creadoDesde = new Date(process.env.VOZ_AUTOLLAMADA_DESDE || 0)
-  return prisma.lead.findMany({
-    where: {
-      etapa: 'NUEVO',
-      creadoEn: { gte: desde > creadoDesde ? desde : creadoDesde },
-      interacciones: { none: { descripcion: { contains: MARCA } } },
-      contacto: { telefono: { not: null } },
-      // OR con null explícito: NOT(campana ILIKE …) descarta las filas con campana NULL
-      OR: [{ campana: null }, { NOT: { campana: { contains: 'webinar', mode: 'insensitive' } } }],
-      NOT: { campanaRef: { esWebinar: true } },
-    },
-    orderBy: { creadoEn: 'asc' },
-    take: limite,
-    select: { id: true },
-  })
+  const corte = desde > creadoDesde ? desde : creadoDesde
+  const noWebinar = {
+    // OR con null explícito: NOT(campana ILIKE …) descarta las filas con campana NULL
+    OR: [{ campana: null }, { NOT: { campana: { contains: 'webinar', mode: 'insensitive' } } }],
+    NOT: { campanaRef: { esWebinar: true } },
+    contacto: { telefono: { not: null } },
+  }
+  const [nuevos, reactivados] = await Promise.all([
+    prisma.lead.findMany({
+      where: { ...noWebinar, etapa: 'NUEVO', creadoEn: { gte: corte }, interacciones: { none: { descripcion: { contains: MARCA } } } },
+      orderBy: { creadoEn: 'asc' }, take: limite, select: { id: true },
+    }),
+    prisma.lead.findMany({
+      where: { ...noWebinar, etapa: 'REACTIVADO', interacciones: { some: { descripcion: { contains: TEXTO_REACTIVADO }, fecha: { gte: corte } } } },
+      orderBy: { actualizadoEn: 'asc' }, take: limite * 3, select: { id: true },
+    }),
+  ])
+  // Los reactivados ya llamados los descarta autollamarLead ('ya llamado'); aquí solo se limita el lote
+  return [...nuevos, ...reactivados].slice(0, limite * 2)
 }
 
 module.exports = {

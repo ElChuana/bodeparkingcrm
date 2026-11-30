@@ -26,10 +26,12 @@ test('aE164Chile: solo celulares chilenos', () => {
   assert.strictEqual(aE164Chile(null), null)
 })
 
-test('motivoNoLlamar: solo NUEVO, celular y nombre real', () => {
+test('motivoNoLlamar: solo NUEVO/REACTIVADO, celular y nombre real', () => {
   const contacto = { nombre: 'Pilar', telefono: '+56978666678' }
   assert.strictEqual(motivoNoLlamar({ lead: { etapa: 'NUEVO' }, contacto }), null)
   assert.match(motivoNoLlamar({ lead: { etapa: 'PERDIDO' }, contacto }), /etapa/)
+  assert.strictEqual(motivoNoLlamar({ lead: { etapa: 'REACTIVADO' }, contacto }), null)
+  assert.match(motivoNoLlamar({ lead: { etapa: 'SEGUIMIENTO_POST_VISITA' }, contacto }), /etapa/)
   assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO', campana: 'Webinar Diciembre 2026' }, contacto }), /webinar/)
   assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO', campanaRef: { esWebinar: true } }, contacto }), /webinar/)
   assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO' }, contacto: { ...contacto, nombre: 'aaaa' } }), /relleno/)
