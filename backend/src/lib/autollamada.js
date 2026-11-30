@@ -64,8 +64,15 @@ function motivoNoLlamar({ lead, contacto }) {
 const activa = () => process.env.VOZ_AUTOLLAMADA === 'on'
   && process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_AGENT_ID && process.env.ELEVENLABS_PHONE_NUMBER_ID
 
+// OJO: la API de ElevenLabs NO responde al marcar; responde cuando el cliente
+// CONTESTA (o cuando falla: ocupado, no disponible). Mientras suena, la llamada
+// ya está en curso. Por eso el timeout es largo y un timeout NO es una falla.
+const ESPERA_MS = 90_000
+
 async function iniciarLlamada(numero) {
-  const r = await fetch('https://api.elevenlabs.io/v1/convai/sip-trunk/outbound-call', {
+  let r
+  try {
+    r = await fetch('https://api.elevenlabs.io/v1/convai/sip-trunk/outbound-call', {
     method: 'POST',
     headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -73,8 +80,14 @@ async function iniciarLlamada(numero) {
       agent_phone_number_id: process.env.ELEVENLABS_PHONE_NUMBER_ID,
       to_number: numero,
     }),
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(ESPERA_MS),
   })
+  } catch (err) {
+    if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+      return { ok: true, sinConfirmar: true, conversationId: null, mensaje: 'sonó más de 90 s sin respuesta de ElevenLabs' }
+    }
+    throw err
+  }
   const d = await r.json().catch(() => ({}))
   return { ok: r.ok && d.success !== false, conversationId: d.conversation_id || null, mensaje: d.message || `HTTP ${r.status}` }
 }
@@ -158,11 +171,20 @@ async function llamarManual(leadId, usuario) {
   if (reciente || enCurso.has(leadId)) return { ok: false, status: 409, error: 'Marcela ya llamó a este lead hace menos de 5 minutos.' }
 
   enCurso.add(leadId)
+  const quien = usuario?.nombre || 'Gerencia'
+  let nota
   try {
-    const quien = usuario?.nombre || 'Gerencia'
-    const nota = await prisma.interaccion.create({
+    nota = await prisma.interaccion.create({
       data: { leadId, usuarioId: usuario?.id || null, tipo: 'NOTA', descripcion: `📞 ${quien} pidió a Marcela (IA) llamar al ${numero}… ${MARCA_MANUAL}` },
     })
+  } catch (err) {
+    enCurso.delete(leadId)
+    throw err
+  }
+  // La API de ElevenLabs recién responde cuando el cliente contesta: el botón
+  // no espera; el resultado del disparo queda en la nota y el de la
+  // conversación en la actividad (webhook post-llamada).
+  ;(async () => {
     let res
     try { res = await iniciarLlamada(numero) } catch (err) { res = { ok: false, mensaje: err.message } }
     await prisma.interaccion.update({
@@ -172,13 +194,10 @@ async function llamarManual(leadId, usuario) {
           ? `📞 ${quien} pidió a Marcela (IA) llamar al ${numero}. El resultado queda en la actividad de la llamada. ${MARCA_MANUAL}`
           : `⚠️ Marcela (IA) no pudo llamar al ${numero}: ${res.mensaje}. ${MARCA_MANUAL}`,
       },
-    })
-    return res.ok
-      ? { ok: true, numero, conversationId: res.conversationId }
-      : { ok: false, status: 502, error: `No se pudo iniciar la llamada: ${res.mensaje}` }
-  } finally {
-    enCurso.delete(leadId)
-  }
+    }).catch(e => console.error('[Llamada manual] nota', e))
+  })().finally(() => enCurso.delete(leadId))
+
+  return { ok: true, numero }
 }
 
 // Para usar justo después de crear un lead: no bloquea la respuesta HTTP
