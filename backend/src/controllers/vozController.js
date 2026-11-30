@@ -14,11 +14,12 @@ const { VOZ_API_KEY_NOMBRE, VENDEDOR_FALLBACK_ID } = require('../config')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, textoActividad,
-  resultadoLlamada, etapaTrasLlamada, ETIQUETA_RESULTADO,
+  etapaTrasLlamada, ETIQUETA_RESULTADO,
 } = require('../lib/voz')
 const { splitNombre, parsearFechaHoraCita } = require('../lib/webinar')
 const { webhookWebinar } = require('./publicController')
 const { vincularCampana } = require('../lib/campanas')
+const { clasificarLlamada } = require('../lib/clasificarLlamada')
 
 const CAMPANA_VOZ = 'Llamada IA Marcela'
 
@@ -221,7 +222,9 @@ const postLlamada = async (req, res) => {
       return res.json({ ok: true, sinLead: true })
     }
 
-    const { resultado, descripcion } = textoActividad(evento)
+    // Categoría de la llamada: la decide el CRM (reglas + Groq), no ElevenLabs
+    const clasif = await clasificarLlamada(evento)
+    const { resultado, descripcion } = textoActividad(evento, clasif)
     const inicioSeg = Number(evento.data?.metadata?.start_time_unix_secs)
     await prisma.actividad.create({
       data: {
@@ -234,7 +237,7 @@ const postLlamada = async (req, res) => {
     })
 
     // Mover el lead en el Kanban según cómo terminó la llamada
-    const resLlamada = resultadoLlamada(evento)
+    const resLlamada = clasif.categoria
     const leadActual = await prisma.lead.findUnique({ where: { id: encontrado.lead.id }, select: { id: true, etapa: true } })
     const mov = etapaTrasLlamada(leadActual.etapa, resLlamada)
     if (mov && mov.etapa !== leadActual.etapa) {

@@ -4,6 +4,7 @@
 
 const crypto = require('crypto')
 const { normalizarTelefono } = require('./webinar')
+const { etiquetaCategoria } = require('./clasificarLlamada')
 
 // ─── Firma de los webhooks post-llamada ───────────────────────────
 // Header `ElevenLabs-Signature: t=<unix>,v0=<hex>` donde
@@ -133,7 +134,8 @@ function duracionTexto(seg) {
 const MOTIVOS_FALLA = { busy: 'ocupado', 'no-answer': 'no contestó', unknown: 'no se pudo conectar' }
 
 // Texto de la actividad LLAMADA que queda en el timeline del lead
-function textoActividad(evento) {
+// `clasif` = { categoria, motivo } de lib/clasificarLlamada.js (la hace el CRM)
+function textoActividad(evento, clasif = null) {
   const tipo = evento?.type
   const data = evento?.data || {}
   const marca = `[ElevenLabs ${data.conversation_id || 's/id'}]`
@@ -151,11 +153,14 @@ function textoActividad(evento) {
     return { resultado: 'NO_CONTESTO', descripcion: `🤖 Marcela (IA) llamó: contestó y colgó sin hablar${dur ? ` (${dur})` : ''}. ${marca}` }
   }
   const lineas = []
-  lineas.push(`🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}`)
+  const cat = clasif?.categoria ? ` · ${etiquetaCategoria(clasif.categoria)}` : ''
+  lineas.push(`🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}${cat}`)
+  if (clasif?.categoria) lineas.push(`Categoría: ${etiquetaCategoria(clasif.categoria)}${clasif.motivo ? ` — ${clasif.motivo}` : ''}`)
   const resumen = data.analysis?.transcript_summary?.trim()
   if (resumen) lineas.push(`Resumen: ${resumen}`)
   const datos = datosRecolectados(evento)
   const extra = Object.entries(datos)
+    .filter(([k]) => k !== 'resultado_llamada') // la categoría la pone el CRM
     .map(([k, v]) => `${ETIQUETAS[k] || k}: ${v}`)
   if (extra.length) lineas.push(extra.join(' · '))
   lineas.push(marca)
@@ -163,16 +168,7 @@ function textoActividad(evento) {
 }
 
 // ─── Etapa del Kanban según cómo terminó la llamada ───────────────
-// `resultado_llamada` lo clasifica ElevenLabs (data collection). Si no viene:
-// habló → interesado; no habló / falló → sin_respuesta.
-const RESULTADOS = ['reunion_agendada', 'rellamar', 'interesado', 'no_interesado', 'no_contactar', 'sin_respuesta']
-
-function resultadoLlamada(evento) {
-  if (evento?.type === 'call_initiation_failure') return 'sin_respuesta'
-  const r = String(datosRecolectados(evento).resultado_llamada || '').toLowerCase().trim()
-  if (RESULTADOS.includes(r)) return r
-  return contesto(evento) ? 'interesado' : 'sin_respuesta'
-}
+// La categoría la decide el CRM (lib/clasificarLlamada.js).
 
 // Solo se mueven leads que nadie está trabajando todavía (NUEVO, REACTIVADO,
 // NO_CONTESTA). Un PERDIDO solo revive si mostró interés. Lo que ya está más
@@ -191,6 +187,8 @@ function etapaTrasLlamada(etapa, resultado) {
       return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' } : null
     case 'no_contactar':
       return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Pidió no ser contactado' } : null
+    case 'numero_equivocado':
+      return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Número equivocado' } : null
     default: // reunion_agendada: la etapa ya la movió /voz/agendar
       return null
   }
@@ -198,11 +196,12 @@ function etapaTrasLlamada(etapa, resultado) {
 
 const ETIQUETA_RESULTADO = {
   reunion_agendada: 'agendó reunión', rellamar: 'pidió que lo llamen otro día', interesado: 'conversó / interesado',
-  no_interesado: 'no le interesa', no_contactar: 'pidió no ser contactado', sin_respuesta: 'no contestó',
+  no_interesado: 'no le interesa', no_contactar: 'pidió no ser contactado', numero_equivocado: 'número equivocado',
+  sin_respuesta: 'no contestó',
 }
 
 module.exports = {
-  resultadoLlamada, etapaTrasLlamada, ETIQUETA_RESULTADO,
+  etapaTrasLlamada, ETIQUETA_RESULTADO,
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, contesto, textoActividad,
 }

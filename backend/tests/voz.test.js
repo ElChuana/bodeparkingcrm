@@ -3,7 +3,7 @@ const assert = require('node:assert')
 const crypto = require('crypto')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
-  variablesInicio, datosRecolectados, textoActividad, resultadoLlamada, etapaTrasLlamada,
+  variablesInicio, datosRecolectados, textoActividad, etapaTrasLlamada,
 } = require('../src/lib/voz')
 
 // Agente de voz Lucía (ElevenLabs) — /api/public/voz/*
@@ -85,8 +85,10 @@ test('datosRecolectados: toma .value y descarta vacíos', () => {
   assert.deepStrictEqual(datosRecolectados(transcripcion), { ciudad: 'Concepción' })
 })
 
-test('textoActividad: transcripción contestada', () => {
-  const r = textoActividad(transcripcion)
+test('textoActividad: transcripción contestada con categoría del CRM', () => {
+  const r = textoActividad(transcripcion, { categoria: 'interesado', motivo: 'Preguntó por bodegas en Concepción' })
+  assert.match(r.descripcion, /^🤖 Llamada de Marcela \(IA\) · 2 min 15 s · 👍 Interesado/)
+  assert.match(r.descripcion, /Categoría: 👍 Interesado — Preguntó por bodegas/)
   assert.strictEqual(r.resultado, 'CONTESTO')
   assert.match(r.descripcion, /2 min 15 s/)
   assert.match(r.descripcion, /Resumen: Interesada en bodegas/)
@@ -107,13 +109,6 @@ test('textoActividad: llamada no contestada', () => {
 })
 
 // ─── Etapa tras la llamada ────────────────────────────────────────
-test('resultadoLlamada: usa data collection y si no, si habló', () => {
-  assert.strictEqual(resultadoLlamada({ type: 'call_initiation_failure', data: {} }), 'sin_respuesta')
-  assert.strictEqual(resultadoLlamada(transcripcion), 'interesado')
-  const conDato = { ...transcripcion, data: { ...transcripcion.data, analysis: { data_collection_results: { resultado_llamada: { value: 'no_interesado' } } } } }
-  assert.strictEqual(resultadoLlamada(conDato), 'no_interesado')
-})
-
 test('etapaTrasLlamada: solo mueve etapas tempranas', () => {
   assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'sin_respuesta'), { etapa: 'NO_CONTESTA' })
   assert.strictEqual(etapaTrasLlamada('NO_CONTESTA', 'sin_respuesta'), null)
@@ -123,4 +118,8 @@ test('etapaTrasLlamada: solo mueve etapas tempranas', () => {
   assert.strictEqual(etapaTrasLlamada('NEGOCIACION', 'no_interesado'), null)
   assert.strictEqual(etapaTrasLlamada('VISITA_AGENDADA', 'reunion_agendada'), null)
   assert.deepStrictEqual(etapaTrasLlamada('REACTIVADO', 'no_interesado'), { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' })
+})
+
+test('etapaTrasLlamada: número equivocado → PERDIDO', () => {
+  assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'numero_equivocado'), { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Número equivocado' })
 })

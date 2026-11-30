@@ -1,7 +1,8 @@
 // Wrapper para Groq API (OpenAI-compatible). Sin SDK, fetch nativo.
 // Maneja rate limit 429 con reintento automático.
 
-const MODEL_DEFAULT = 'llama-3.3-70b-versatile'
+// llama-3.3-70b-versatile fue dado de baja por Groq (detectado 30-nov-2026)
+const MODEL_DEFAULT = process.env.GROQ_MODEL || 'openai/gpt-oss-120b'
 const API_URL = 'https://api.groq.com/openai/v1/chat/completions'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))

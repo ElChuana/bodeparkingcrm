@@ -6,6 +6,7 @@
 const prisma = require('../lib/prisma')
 const { VOZ_API_KEY_NOMBRE } = require('../config')
 const { MARCA } = require('../lib/autollamada')
+const { CATEGORIAS } = require('../lib/clasificarLlamada')
 
 const TZ = 'America/Santiago'
 const diaChile = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d) // YYYY-MM-DD
@@ -16,6 +17,16 @@ function duracionSeg(desc) {
   return m ? Number(m[1] || 0) * 60 + Number(m[2]) : null
 }
 const resumenDe = (desc) => String(desc || '').match(/Resumen:\s*(.+)/)?.[1]?.trim() || null
+// Categoría que dejó el CRM en la actividad ("Categoría: 👍 Interesado — …");
+// sin conversación = sin_respuesta. Llamadas antiguas sin categoría → null.
+function categoriaDe(desc, contesto) {
+  const linea = String(desc || '').match(/Categoría:\s*([^\n—]+)/)?.[1]?.trim()
+  if (linea) {
+    const k = Object.keys(CATEGORIAS).find(c => CATEGORIAS[c].etiqueta === linea)
+    if (k) return k
+  }
+  return contesto ? null : 'sin_respuesta'
+}
 const convDe = (desc) => String(desc || '').match(/\[ElevenLabs ([^\]]+)\]/)?.[1] || null
 
 function rango(q) {
@@ -59,8 +70,10 @@ const dashboard = async (req, res) => {
       etapa: a.lead.etapa,
       vendedor: a.lead.vendedor?.nombre || null,
       contesto: a.resultado === 'CONTESTO',
+      categoria: categoriaDe(a.descripcion, a.resultado === 'CONTESTO'),
       duracionSeg: duracionSeg(a.descripcion),
       resumen: resumenDe(a.descripcion) || a.descripcion.split('\n')[0].replace(/\s*\[ElevenLabs[^\]]*\]/, ''),
+      motivoCategoria: String(a.descripcion || '').match(/Categoría:[^—\n]*—\s*(.+)/)?.[1]?.trim() || null,
       conversationId: convDe(a.descripcion),
     }))
 
@@ -92,6 +105,9 @@ const dashboard = async (req, res) => {
         autollamadasFallidas: autos.length - autosOk.length,
         respuestaMedianaMin: respuestaMin.length ? respuestaMin[Math.floor(respuestaMin.length / 2)] : null,
       },
+      porCategoria: Object.keys(CATEGORIAS).map(c => ({
+        categoria: c, etiqueta: CATEGORIAS[c].etiqueta, cantidad: llamadas.filter(l => l.categoria === c).length,
+      })).filter(x => x.cantidad > 0),
       serie: Object.values(porDia).sort((a, b) => a.dia.localeCompare(b.dia)),
       llamadas,
       reuniones: citas.map(c => ({

@@ -14,6 +14,10 @@ import api from '../../services/api'
 dayjs.locale('es')
 const { Title, Text, Paragraph } = Typography
 
+const COLOR_CAT = {
+  reunion_agendada: 'purple', rellamar: 'blue', interesado: 'green',
+  no_interesado: 'orange', no_contactar: 'red', numero_equivocado: 'volcano', sin_respuesta: 'default',
+}
 const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
 const dur = (s) => (s == null ? '—' : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`)
 const minutosTxt = (m) => (m == null ? '—' : m < 1 ? '< 1 min' : m < 60 ? `${Math.round(m)} min` : `${(m / 60).toFixed(1)} h`)
@@ -48,10 +52,16 @@ export default function Marcela() {
   if (error) return <Alert type="error" showIcon message="No se pudo cargar el dashboard de Marcela" description={error.response?.data?.error || error.message} />
 
   const k = data.kpis
+  const etiquetaCat = Object.fromEntries((data.porCategoria || []).map(c => [c.categoria, c.etiqueta]))
   const columnasLlamadas = [
     { title: 'Fecha', dataIndex: 'fecha', width: 120, render: f => dayjs(f).format('D MMM HH:mm') },
     { title: 'Cliente', dataIndex: 'cliente', width: 180, render: (c, r) => <a onClick={() => navigate(`/leads/${r.leadId}`)}>{c || 'Sin nombre'}</a> },
-    { title: 'Resultado', dataIndex: 'contesto', width: 110, render: c => c ? <Tag color="green">Contestó</Tag> : <Tag>No contestó</Tag> },
+    { title: 'Categoría', dataIndex: 'categoria', width: 190,
+      filters: (data.porCategoria || []).map(c => ({ text: c.etiqueta, value: c.categoria })),
+      onFilter: (v, r) => r.categoria === v,
+      render: (c, r) => c
+        ? <Tooltip title={r.motivoCategoria}><Tag color={COLOR_CAT[c] || 'default'}>{etiquetaCat[c] || c}</Tag></Tooltip>
+        : <Text type="secondary">sin clasificar</Text> },
     { title: 'Duración', dataIndex: 'duracionSeg', width: 100, render: dur },
     { title: 'Campaña', dataIndex: 'campana', width: 180, ellipsis: true },
     { title: 'Resumen', dataIndex: 'resumen', render: r => <Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: 'más' }}>{r}</Paragraph> },
@@ -87,6 +97,19 @@ export default function Marcela() {
         <Col xs={12} md={8} xl={4}><Kpi titulo="Minutos usados" valor={k.minutos} icono={<ClockCircleOutlined />} color="#64748b" ayuda="Suma de la duración de las llamadas (lo que consume el plan de ElevenLabs)" /></Col>
         <Col xs={12} md={8} xl={4}><Kpi titulo="Respuesta a lead nuevo" valor={minutosTxt(k.respuestaMedianaMin)} icono={<ThunderboltOutlined />} color="#0ea5e9" ayuda={`Mediana entre que entra el lead y Marcela lo llama · ${k.autollamadas} llamadas automáticas${k.autollamadasFallidas ? `, ${k.autollamadasFallidas} no partieron` : ''}`} /></Col>
       </Row>
+
+      {(data.porCategoria || []).length > 0 && (
+        <Card size="small" title="¿Cómo terminaron las llamadas?" style={{ marginTop: 12 }}
+          extra={<Text type="secondary" style={{ fontSize: 12 }}>Clasificación del CRM (reglas + IA)</Text>}>
+          <Space wrap size={[8, 8]}>
+            {data.porCategoria.map(c => (
+              <Tag key={c.categoria} color={COLOR_CAT[c.categoria] || 'default'} style={{ fontSize: 14, padding: '4px 10px' }}>
+                {c.etiqueta}: <b>{c.cantidad}</b> <Text type="secondary" style={{ fontSize: 12 }}>({pct(c.cantidad / (k.llamadas || 1))})</Text>
+              </Tag>
+            ))}
+          </Space>
+        </Card>
+      )}
 
       <Card size="small" title="Llamadas y reuniones por día" style={{ marginTop: 12 }}>
         {data.serie.length ? (
