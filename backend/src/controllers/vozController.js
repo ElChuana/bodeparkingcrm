@@ -1,0 +1,151 @@
+// Agente de voz "Lucía" (ElevenLabs ElevenAgents) ↔ CRM.
+//   POST /api/public/voz/inicio         → webhook de inicio: nombre del cliente
+//                                          para que Lucía salude por su nombre
+//   POST /api/public/voz/post-llamada   → webhook post-llamada: deja el resumen
+//                                          de CADA llamada en el lead (Actividad LLAMADA)
+// La agenda de reuniones usa POST /webhooks/webinar (estado=agenda) y los
+// rangos de precio GET /disponibilidad: no se duplican aquí.
+
+const prisma = require('../lib/prisma')
+const { notificarLead } = require('../lib/notifications')
+const { VOZ_API_KEY_NOMBRE } = require('../config')
+const {
+  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
+  variablesInicio, datosRecolectados, textoActividad,
+} = require('../lib/voz')
+const { splitNombre } = require('../lib/webinar')
+const { vincularCampana } = require('../lib/campanas')
+
+const CAMPANA_VOZ = 'Llamada IA Lucía'
+
+// Contacto (con su lead más reciente) para alguno de los teléfonos candidatos.
+// Se compara por los últimos 9 dígitos, igual que la dedup del webinar.
+async function buscarPorTelefonos(candidatos) {
+  for (const c of candidatos) {
+    const filas = await prisma.$queryRaw`
+      SELECT c.id FROM contactos c
+      LEFT JOIN leads l ON l."contactoId" = c.id
+      WHERE regexp_replace(coalesce(c.telefono, ''), '[^0-9]', '', 'g') LIKE '%' || ${c.norm}
+      GROUP BY c.id
+      ORDER BY max(l."creadoEn") DESC NULLS LAST, c.id DESC
+      LIMIT 1`
+    if (!filas.length) continue
+    const contacto = await prisma.contacto.findUnique({ where: { id: filas[0].id } })
+    const lead = await prisma.lead.findFirst({
+      where: { contactoId: contacto.id },
+      orderBy: { creadoEn: 'desc' },
+      include: { unidadInteres: { select: { tipo: true } } },
+    })
+    return { contacto, lead, rol: c.rol, telefono: c.crudo }
+  }
+  return null
+}
+
+// Solo la key de Lucía puede preguntar "¿de quién es este teléfono?":
+// cualquier otra key de lectura podría usarlo para enumerar la base.
+const soloKeyVoz = (req, res, next) => {
+  if (req.apiKey?.nombre !== VOZ_API_KEY_NOMBRE) {
+    return res.status(403).json({ error: 'Esta API Key no está habilitada para el agente de voz.' })
+  }
+  next()
+}
+
+// ─── POST /api/public/voz/inicio ──────────────────────────────────
+// Body de ElevenLabs: { caller_id, called_number, agent_id, call_sid, conversation_id }
+// Responde solo el primer nombre y el tipo de unidad de interés: nada más.
+const inicio = async (req, res) => {
+  try {
+    const encontrado = await buscarPorTelefonos(telefonosCandidatos(req.body || {}))
+    res.json({
+      type: 'conversation_initiation_client_data',
+      dynamic_variables: variablesInicio(encontrado || {}),
+    })
+  } catch (err) {
+    console.error('[Voz inicio]', err)
+    // Si esto falla la llamada no parte: mejor saludar sin nombre que cortar
+    res.json({ type: 'conversation_initiation_client_data', dynamic_variables: variablesInicio({}) })
+  }
+}
+
+// ─── POST /api/public/voz/post-llamada ────────────────────────────
+const postLlamada = async (req, res) => {
+  const firma = verificarFirmaElevenLabs({
+    secreto: process.env.ELEVENLABS_WEBHOOK_SECRET,
+    header: req.headers['elevenlabs-signature'],
+    cuerpo: req.rawBody,
+  })
+  if (!firma.ok) {
+    console.warn('[Voz post-llamada] firma rechazada:', firma.motivo)
+    return res.status(401).json({ error: `Firma inválida (${firma.motivo}).` })
+  }
+
+  const evento = req.body || {}
+  if (!['post_call_transcription', 'call_initiation_failure'].includes(evento.type)) {
+    return res.json({ ok: true, ignorado: evento.type || 'sin tipo' })
+  }
+  const convId = evento.data?.conversation_id
+
+  try {
+    // Idempotencia: ElevenLabs reenvía el mismo payload en los reintentos
+    if (convId) {
+      const ya = await prisma.actividad.findFirst({
+        where: { tipo: 'LLAMADA', descripcion: { contains: `[ElevenLabs ${convId}]` } },
+        select: { id: true, leadId: true },
+      })
+      if (ya) return res.json({ ok: true, duplicado: true, leadId: ya.leadId })
+    }
+
+    let encontrado = await buscarPorTelefonos(telefonosDelEvento(evento))
+    let leadNuevo = false
+
+    // Llamada contestada de un número que no está en el CRM (entrante) → lead nuevo
+    if (!encontrado?.lead && evento.type === 'post_call_transcription') {
+      const datos = datosRecolectados(evento)
+      const tel = telefonosDelEvento(evento).find(c => c.rol === 'entrante') || telefonosDelEvento(evento)[0]
+      if (!tel) return res.json({ ok: true, sinLead: true, motivo: 'sin teléfono en el evento' })
+      const { nombre, apellido } = splitNombre(datos.nombre || '')
+      const contacto = encontrado?.contacto || await prisma.contacto.create({
+        data: { nombre: nombre || 'Sin nombre', apellido: apellido || '(llamada IA)', telefono: tel.crudo, origen: 'OTRO' },
+      })
+      const lead = await prisma.lead.create({
+        data: { contactoId: contacto.id, etapa: 'NUEVO', campana: CAMPANA_VOZ, campanaId: await vincularCampana(CAMPANA_VOZ) },
+      })
+      encontrado = { contacto, lead }
+      leadNuevo = true
+    }
+
+    if (!encontrado?.lead) {
+      return res.json({ ok: true, sinLead: true })
+    }
+
+    const { resultado, descripcion } = textoActividad(evento)
+    const inicioSeg = Number(evento.data?.metadata?.start_time_unix_secs)
+    await prisma.actividad.create({
+      data: {
+        leadId: encontrado.lead.id,
+        tipo: 'LLAMADA',
+        descripcion,
+        resultado,
+        fecha: Number.isFinite(inicioSeg) && inicioSeg > 0 ? new Date(inicioSeg * 1000) : new Date(),
+      },
+    })
+
+    const nombreLead = `${encontrado.contacto.nombre || ''} ${encontrado.contacto.apellido || ''}`.trim()
+    if (leadNuevo) {
+      await notificarLead({ leadId: encontrado.lead.id, tipo: 'LEAD_NUEVO', mensaje: `📞 Nuevo lead por llamada a Lucía: ${nombreLead}` })
+    } else if (resultado === 'CONTESTO') {
+      await notificarLead({
+        leadId: encontrado.lead.id, tipo: 'ACTIVIDAD_EN_LEAD', soloAVendedor: true,
+        mensaje: `🤖 Lucía habló con ${nombreLead} — revisa el resumen en el lead`,
+      })
+    }
+
+    res.json({ ok: true, leadId: encontrado.lead.id, leadNuevo, resultado })
+  } catch (err) {
+    console.error('[Voz post-llamada]', err)
+    // 500 → ElevenLabs reintenta (si los reintentos están activos)
+    res.status(500).json({ error: 'Error interno al registrar la llamada.' })
+  }
+}
+
+module.exports = { inicio, postLlamada, soloKeyVoz }

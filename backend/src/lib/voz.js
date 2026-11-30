@@ -1,0 +1,154 @@
+// Utilidades del agente de voz "Lucía" (ElevenLabs ElevenAgents).
+// Funciones puras: se testean en tests/voz.test.js. La lógica con BD vive en
+// controllers/vozController.js.
+
+const crypto = require('crypto')
+const { normalizarTelefono } = require('./webinar')
+
+// ─── Firma de los webhooks post-llamada ───────────────────────────
+// Header `ElevenLabs-Signature: t=<unix>,v0=<hex>` donde
+// hex = HMAC-SHA256(secreto, `${t}.${cuerpoCrudo}`). Mismo esquema que
+// `constructEvent` del SDK oficial (@elevenlabs/elevenlabs-js), que solo
+// rechaza timestamps de más de 30 min de antigüedad.
+const TOLERANCIA_SEG = 30 * 60
+
+function verificarFirmaElevenLabs({ secreto, header, cuerpo, ahora = Math.floor(Date.now() / 1000) }) {
+  if (!secreto) return { ok: false, motivo: 'secreto no configurado' }
+  if (!header) return { ok: false, motivo: 'falta header ElevenLabs-Signature' }
+  const partes = String(header).split(',').map(s => s.trim())
+  const ts = partes.find(p => p.startsWith('t='))?.slice(2)
+  const firma = partes.find(p => p.startsWith('v0='))
+  if (!ts || !firma || !/^\d+$/.test(ts)) return { ok: false, motivo: 'header mal formado' }
+  if (Math.abs(ahora - Number(ts)) > TOLERANCIA_SEG) return { ok: false, motivo: 'timestamp fuera de rango' }
+  if (cuerpo === undefined || cuerpo === null) return { ok: false, motivo: 'sin cuerpo crudo' }
+
+  const texto = Buffer.isBuffer(cuerpo) ? cuerpo.toString('utf8') : String(cuerpo)
+  const esperada = 'v0=' + crypto.createHmac('sha256', secreto).update(`${ts}.${texto}`).digest('hex')
+  const a = Buffer.from(firma)
+  const b = Buffer.from(esperada)
+  const valida = a.length === b.length && crypto.timingSafeEqual(a, b)
+  return valida ? { ok: true } : { ok: false, motivo: 'firma inválida' }
+}
+
+// ─── Teléfonos de la llamada ──────────────────────────────────────
+// En llamadas SALIENTES el cliente es `called_number`; en ENTRANTES es
+// `caller_id`. El webhook de inicio no dice la dirección, así que se prueban
+// los dos (el del cliente es el que existe en contactos). Devuelve los
+// candidatos normalizados (últimos 9 dígitos), sin repetir.
+function telefonosCandidatos({ caller_id, called_number } = {}) {
+  const out = []
+  for (const [rol, tel] of [['saliente', called_number], ['entrante', caller_id]]) {
+    const norm = normalizarTelefono(tel)
+    if (norm && !out.some(c => c.norm === norm)) out.push({ rol, norm, crudo: String(tel) })
+  }
+  return out
+}
+
+// Teléfonos que trae un evento post-llamada (transcripción o llamada fallida)
+function telefonosDelEvento(evento) {
+  const data = evento?.data || {}
+  const dv = data.conversation_initiation_client_data?.dynamic_variables || {}
+  const body = data.metadata?.body || {}
+  return telefonosCandidatos({
+    caller_id:     dv.system__caller_id     || body.from_number || body.From,
+    called_number: dv.system__called_number || body.to_number   || body.To,
+  })
+}
+
+// ─── Variables para el agente ─────────────────────────────────────
+// El primer mensaje del agente es `{{primer_mensaje}}`. Toda variable
+// declarada en el agente debe venir siempre (aunque sea vacía).
+const PRESENTACION = 'te habla Lucía, la asistente virtual de BodeParking.'
+
+function variablesInicio({ contacto, lead, rol }) {
+  // Primer nombre en formato "Alejandro" (muchos contactos vienen en MAYÚSCULAS)
+  const crudo = (contacto?.nombre || '').trim().split(/\s+/)[0] || ''
+  const nombre = crudo ? crudo.charAt(0).toUpperCase() + crudo.slice(1).toLowerCase() : ''
+  const interes = lead?.unidadInteres?.tipo || ''
+  const interesTxt = interes === 'BODEGA' ? 'bodegas'
+    : interes === 'ESTACIONAMIENTO' ? 'estacionamientos'
+    : 'bodegas o estacionamientos'
+
+  let primer
+  if (nombre && rol === 'saliente') {
+    primer = `¡Hola, ${nombre}! ${cap(PRESENTACION)} Te llamo por tu interés en invertir en ${interesTxt}. ¿Tienes un par de minutos?`
+  } else if (nombre) {
+    primer = `¡Hola, ${nombre}! ${cap(PRESENTACION)} ¿En qué te puedo ayudar?`
+  } else {
+    primer = `¡Hola! ${cap(PRESENTACION)} ¿Con quién tengo el gusto?`
+  }
+
+  return {
+    primer_mensaje: primer,
+    nombre_cliente: nombre,
+    cliente_conocido: nombre ? 'si' : 'no',
+    interes_previo: interes,
+  }
+}
+
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1)
+
+// ─── Resumen de la llamada para el CRM ────────────────────────────
+const ETIQUETAS = {
+  nombre: 'Nombre',
+  ciudad: 'Ciudad',
+  interes: 'Interés',
+  presupuesto: 'Presupuesto',
+  forma_pago: 'Forma de pago',
+  horario_reunion: 'Reunión',
+}
+
+function datosRecolectados(evento) {
+  const res = evento?.data?.analysis?.data_collection_results || {}
+  const out = {}
+  for (const [k, v] of Object.entries(res)) {
+    const valor = v && typeof v === 'object' ? v.value : v
+    if (valor !== null && valor !== undefined && String(valor).trim() !== '') out[k] = String(valor).trim()
+  }
+  return out
+}
+
+// ¿La persona habló? Si en la transcripción hay al menos un turno del usuario.
+function contesto(evento) {
+  const t = evento?.data?.transcript
+  return Array.isArray(t) && t.some(x => x?.role === 'user' && String(x.message || '').trim())
+}
+
+function duracionTexto(seg) {
+  const s = Number(seg)
+  if (!Number.isFinite(s) || s <= 0) return null
+  const m = Math.floor(s / 60)
+  return m ? `${m} min ${s % 60} s` : `${s} s`
+}
+
+const MOTIVOS_FALLA = { busy: 'ocupado', 'no-answer': 'no contestó', unknown: 'no se pudo conectar' }
+
+// Texto de la actividad LLAMADA que queda en el timeline del lead
+function textoActividad(evento) {
+  const tipo = evento?.type
+  const data = evento?.data || {}
+  const marca = `[ElevenLabs ${data.conversation_id || 's/id'}]`
+
+  if (tipo === 'call_initiation_failure') {
+    const motivo = MOTIVOS_FALLA[data.failure_reason] || data.failure_reason || 'sin motivo'
+    return { resultado: 'NO_CONTESTO', descripcion: `🤖 Lucía (IA) llamó: ${motivo}. ${marca}` }
+  }
+
+  const habla = contesto(evento)
+  const lineas = []
+  const dur = duracionTexto(data.metadata?.call_duration_secs)
+  lineas.push(`🤖 Llamada de Lucía (IA)${dur ? ` · ${dur}` : ''}${habla ? '' : ' · el cliente no habló'}`)
+  const resumen = data.analysis?.transcript_summary?.trim()
+  if (resumen) lineas.push(`Resumen: ${resumen}`)
+  const datos = datosRecolectados(evento)
+  const extra = Object.entries(datos)
+    .map(([k, v]) => `${ETIQUETAS[k] || k}: ${v}`)
+  if (extra.length) lineas.push(extra.join(' · '))
+  lineas.push(marca)
+  return { resultado: habla ? 'CONTESTO' : 'NO_CONTESTO', descripcion: lineas.join('\n') }
+}
+
+module.exports = {
+  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
+  variablesInicio, datosRecolectados, contesto, textoActividad,
+}

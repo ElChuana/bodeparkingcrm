@@ -4,6 +4,7 @@ const { mismoNombre: _mismoNombre } = require('../lib/deduplication')
 const { vincularCampana, campanaTrasReingreso, textoCambioCampana } = require('../lib/campanas')
 const { notificarLead } = require('../lib/notifications')
 const { VENDEDOR_FALLBACK_ID } = require('../config')
+const { ufVigente } = require('../lib/uf')
 const { extraerMetaIdDeNotas, limpiarPrefijoConector } = require('../lib/rrss')
 const {
   splitNombre, normalizarTelefono, parsearFechaHoraCita, detectarEnlaceReunion,
@@ -583,7 +584,7 @@ const webhookWebinar = async (req, res) => {
 // Devuelve RANGOS AGREGADOS de unidades disponibles (para el bot de WhatsApp).
 // NO expone unidades individuales, ni número de unidad, ni precioCostoUF/precioMinimoUF.
 // Solo: por edificio+tipo → cantidad disponible + rango de m2 + rango de precioUF de venta.
-// Accesible por cualquier API Key válida (incl. soloEscritura): no hay datos sensibles.
+// Requiere key de lectura (bloquearSoloEscritura). Incluye el rango en pesos con la UF vigente.
 // Filtros opcionales: ?tipo=BODEGA|ESTACIONAMIENTO  ?comuna=<texto>  ?edificio=<texto>
 const disponibilidad = async (req, res) => {
   try {
@@ -656,7 +657,15 @@ const disponibilidad = async (req, res) => {
       precioUF: rango(r.pMin, r.pMax, true),
     }))
 
-    res.json({ ok: true, resumen, edificios: Object.values(porEdificio) })
+    // Equivalente en pesos con la UF vigente (la gente pregunta en pesos).
+    // Redondeado a la decena de mil; null si no hay UF cargada.
+    const uf = await ufVigente()
+    const aPesos = (v) => v == null ? null : Math.round(v * uf / 10000) * 10000
+    const enPesos = (r) => (!uf || !r) ? null : { min: aPesos(r.min), max: aPesos(r.max) }
+    for (const x of resumen) x.precioCLP = enPesos(x.precioUF)
+    for (const e of Object.values(porEdificio)) for (const u of e.unidades) u.precioCLP = enPesos(u.precioUF)
+
+    res.json({ ok: true, valorUF: uf, resumen, edificios: Object.values(porEdificio) })
   } catch (err) {
     console.error('[API Pública disponibilidad]', err)
     res.status(500).json({ error: 'Error al consultar disponibilidad.' })
