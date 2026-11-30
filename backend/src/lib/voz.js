@@ -144,9 +144,14 @@ function textoActividad(evento) {
   }
 
   const habla = contesto(evento)
-  const lineas = []
   const dur = duracionTexto(data.metadata?.call_duration_secs)
-  lineas.push(`🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}${habla ? '' : ' · el cliente no habló'}`)
+  // Contestó el teléfono pero no dijo nada (colgó en el saludo o buzón de voz):
+  // en el Kanban cuenta como "no contesta", pero la actividad lo distingue.
+  if (!habla) {
+    return { resultado: 'NO_CONTESTO', descripcion: `🤖 Marcela (IA) llamó: contestó y colgó sin hablar${dur ? ` (${dur})` : ''}. ${marca}` }
+  }
+  const lineas = []
+  lineas.push(`🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}`)
   const resumen = data.analysis?.transcript_summary?.trim()
   if (resumen) lineas.push(`Resumen: ${resumen}`)
   const datos = datosRecolectados(evento)

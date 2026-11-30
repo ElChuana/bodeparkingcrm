@@ -12,7 +12,7 @@ const diaChile = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).forma
 
 // "🤖 Llamada de Marcela (IA) · 2 min 15 s" → 135
 function duracionSeg(desc) {
-  const m = String(desc || '').match(/·\s*(?:(\d+)\s*min\s*)?(\d+)\s*s\b/)
+  const m = String(desc || '').match(/[·(]\s*(?:(\d+)\s*min\s*)?(\d+)\s*s\b/)
   return m ? Number(m[1] || 0) * 60 + Number(m[2]) : null
 }
 const resumenDe = (desc) => String(desc || '').match(/Resumen:\s*(.+)/)?.[1]?.trim() || null

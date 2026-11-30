@@ -94,6 +94,12 @@ test('textoActividad: transcripción contestada', () => {
   assert.match(r.descripcion, /\[ElevenLabs conv_123\]$/)
 })
 
+test('textoActividad: contestó pero no habló', () => {
+  const r = textoActividad({ type: 'post_call_transcription', data: { conversation_id: 'c8', transcript: [{ role: 'agent', message: 'Hola' }], metadata: { call_duration_secs: 13 } } })
+  assert.strictEqual(r.resultado, 'NO_CONTESTO')
+  assert.match(r.descripcion, /contestó y colgó sin hablar \(13 s\)/)
+})
+
 test('textoActividad: llamada no contestada', () => {
   const r = textoActividad({ type: 'call_initiation_failure', data: { conversation_id: 'c9', failure_reason: 'no-answer' } })
   assert.strictEqual(r.resultado, 'NO_CONTESTO')
