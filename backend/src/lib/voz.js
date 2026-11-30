@@ -60,7 +60,7 @@ function telefonosDelEvento(evento) {
 // declarada en el agente debe venir siempre (aunque sea vacía).
 // Nombre con que se presenta el agente (se puede cambiar sin tocar código)
 const NOMBRE_AGENTE = process.env.VOZ_NOMBRE_AGENTE || 'Marcela'
-const PRESENTACION = `te habla ${NOMBRE_AGENTE}, la asistente virtual de BodeParking.`
+const PRESENTACION = `te habla ${NOMBRE_AGENTE}, asesora de BodeParking.`
 
 function variablesInicio({ contacto, lead, rol }) {
   // Primer nombre en formato "Alejandro" (muchos contactos vienen en MAYÚSCULAS)
