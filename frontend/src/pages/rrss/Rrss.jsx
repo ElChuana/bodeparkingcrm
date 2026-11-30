@@ -9,7 +9,7 @@ import {
 } from 'antd'
 import {
   InfoCircleOutlined, SyncOutlined, CheckCircleFilled, ExclamationCircleFilled, CloseCircleFilled, MinusCircleOutlined,
-  LinkOutlined, DisconnectOutlined, FunnelPlotOutlined, BarChartOutlined, AlertOutlined, SettingOutlined, ArrowRightOutlined, EnvironmentOutlined, GlobalOutlined, FilePdfOutlined
+  LinkOutlined, DisconnectOutlined, FunnelPlotOutlined, BarChartOutlined, AlertOutlined, SettingOutlined, EnvironmentOutlined, GlobalOutlined, FilePdfOutlined
 } from '@ant-design/icons'
 import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip as RTooltip, Legend, CartesianGrid, BarChart, Cell
@@ -104,41 +104,57 @@ function KpiCard({ titulo, valor, sub, clave, data, formato = (v) => v }) {
 }
 
 // ── Embudo horizontal ─────────────────────────────────────────────
-function Embudo({ t }) {
-  const pasos = [
-    { k: 'impresiones', label: 'Impresiones', v: t.impresiones, fmt: num, nota: 'Veces que se mostró el anuncio' },
-    { k: 'clicsEnlace', label: 'Clics en el enlace', v: t.clicsEnlace, fmt: num, nota: 'Personas que entraron al formulario' },
-    { k: 'leadsMeta', label: 'Leads en Meta', v: t.leadsMeta, fmt: num, nota: 'Dejaron sus datos (según Meta)' },
-    { k: 'leadsCRM', label: 'Leads en el CRM', v: t.leadsCRM, fmt: num, nota: 'Llegaron al CRM en campañas vinculadas' },
-    { k: 'contactados', label: 'Contactados', v: t.contactados, fmt: num, nota: 'Con al menos una gestión del vendedor' },
-    { k: 'cotizados', label: 'Cotizados', v: t.cotizados, fmt: num, nota: 'Recibieron una cotización' },
-    { k: 'visitasRealizadas', label: 'Visita presencial', v: t.visitasRealizadas, fmt: num, nota: 'Fueron a ver la unidad' },
-    { k: 'ventas', label: 'Ventas', v: t.ventas, fmt: num, nota: `${num(t.ufVendidas, 1)} UF` },
-  ]
+// Cada paso viene armado del backend (lib/rrssEmbudo.js): "7 de cada 100 dejaron sus datos", comparación con el
+// período anterior de igual duración (▲ mejor / ▼ peor / = igual) y el semáforo del KPI cuando existe.
+const TEND = {
+  mejor: { color: '#16a34a', signo: '▲', label: 'mejor que el período anterior' },
+  peor:  { color: '#dc2626', signo: '▼', label: 'peor que el período anterior' },
+  igual: { color: '#64748b', signo: '=', label: 'igual que el período anterior' },
+}
+function Embudo({ pasos = [], periodoAnterior }) {
   // escala log para que los pasos chicos se vean; el número real va al lado
-  const max = Math.max(...pasos.map(p => p.v || 0), 1)
+  const max = Math.max(...pasos.map(p => p.valor || 0), 1)
   const ancho = (v) => (v > 0 ? Math.max(6, (Math.log10(v + 1) / Math.log10(max + 1)) * 100) : 0)
   return (
     <div>
       {pasos.map((p, i) => {
-        const prev = i > 0 ? pasos[i - 1].v : null
-        const conv = prev ? (p.v / prev) * 100 : null
+        const tend = p.comparacion ? TEND[p.comparacion.tendencia] : null
         return (
-          <div key={p.k} style={{ display: 'grid', gridTemplateColumns: '160px 1fr 140px', alignItems: 'center', gap: 10, padding: '5px 0', borderBottom: i < pasos.length - 1 ? '1px dashed #eef2f7' : 'none' }}>
+          <div key={p.k} style={{ display: 'grid', gridTemplateColumns: '140px minmax(80px, 0.8fr) minmax(0, 1.5fr)', alignItems: 'center', gap: 10, padding: '6px 0', borderBottom: i < pasos.length - 1 ? '1px dashed #eef2f7' : 'none' }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>{p.label}</div>
-              <div style={{ fontSize: 11, color: '#94a3b8' }}>{p.nota}</div>
+              {p.nota && <div style={{ fontSize: 11, color: '#94a3b8' }}>{p.nota}</div>}
             </div>
             <div style={{ position: 'relative', height: 22, background: '#f1f5f9', borderRadius: 6, overflow: 'hidden' }}>
-              <div style={{ width: `${ancho(p.v)}%`, height: '100%', background: i < 3 ? '#60a5fa' : i < 6 ? '#0092C0' : '#16a34a', borderRadius: 6, transition: 'width .3s' }} />
-              <span style={{ position: 'absolute', left: 8, top: 2, fontSize: 12, fontWeight: 700, color: ancho(p.v) > 25 ? '#fff' : '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{p.fmt(p.v)}</span>
+              <div style={{ width: `${ancho(p.valor)}%`, height: '100%', background: i < 3 ? '#60a5fa' : i < 6 ? '#0092C0' : '#16a34a', borderRadius: 6, transition: 'width .3s' }} />
+              <span style={{ position: 'absolute', left: 8, top: 2, fontSize: 12, fontWeight: 700, color: ancho(p.valor) > 25 ? '#fff' : '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{num(p.valor)}</span>
             </div>
-            <div style={{ fontSize: 12, color: '#475569', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-              {conv != null && <span><ArrowRightOutlined style={{ fontSize: 10, marginRight: 4 }} />{pctF(conv)} del paso anterior</span>}
-            </div>
+            {i === 0 ? (
+              <Text type="secondary" style={{ fontSize: 12 }}>Punto de partida del embudo</Text>
+            ) : (
+              <Tooltip title={p.tooltip}>
+                <div style={{ fontSize: 12.5, lineHeight: 1.35, cursor: 'help' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 600, color: '#0f172a' }}>{p.texto || 'Sin dato'}</span>
+                    {p.semaforo && <Semaforo valor={p.semaforo} />}
+                    {!p.semaforo && p.muestraChica && <Semaforo valor="muestra" />}
+                  </div>
+                  {tend && (
+                    <div style={{ color: tend.color, fontSize: 11.5, marginTop: 1 }}>
+                      <span aria-hidden="true">{tend.signo}</span> {tend.label} <Text type="secondary" style={{ fontSize: 11.5 }}>({p.comparacion.textoAnterior})</Text>
+                    </div>
+                  )}
+                </div>
+              </Tooltip>
+            )}
           </div>
         )
       })}
+      {periodoAnterior && (
+        <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 6 }}>
+          Comparado con el período anterior de igual duración: {dayjs(periodoAnterior.desde).format('D MMM')} – {dayjs(periodoAnterior.hasta).format('D MMM YYYY')}. "=" cuando la diferencia es menor al 10%.
+        </Text>
+      )}
     </div>
   )
 }
@@ -173,19 +189,19 @@ function TablaCampanas({ data }) {
     { title: 'Gasto', dataIndex: 'gasto', key: 'g', align: 'right', width: 100, sorter: (a, b) => a.gasto - b.gasto, defaultSortOrder: 'descend', render: clp },
     { title: 'Leads Meta', dataIndex: 'leadsMeta', key: 'lm', align: 'right', width: 90, sorter: (a, b) => a.leadsMeta - b.leadsMeta, render: num },
     { title: 'CPL', dataIndex: 'cpl', key: 'cpl', align: 'right', width: 95, sorter: (a, b) => (a.cpl ?? 1e12) - (b.cpl ?? 1e12), render: (v, r) => <CeldaSem valor={v} sem={r.semaforos.CPL} fmt={clp} /> },
-    { title: 'Leads CRM', dataIndex: 'leadsCRM', key: 'lc', align: 'right', width: 90, render: (v, r) => r.campanaId ? num(v) : '—' },
+    { title: 'Leads CRM', dataIndex: 'leadsCRM', key: 'lc', align: 'right', width: 90, render: (v) => num(v) },
     {
       title: 'Cotizaron', key: 'cot', align: 'right', width: 110,
       sorter: (a, b) => (a.tasaLeadCotizacion ?? -1) - (b.tasaLeadCotizacion ?? -1),
-      render: (_, r) => r.campanaId ? <CeldaSem valor={`${num(r.cotizados)} · ${pctF(r.tasaLeadCotizacion)}`} sem={r.semaforos.TASA_LEAD_COTIZACION} /> : '—'
+      render: (_, r) => <CeldaSem valor={`${num(r.cotizados)} · ${pctF(r.tasaLeadCotizacion)}`} sem={r.semaforos.TASA_LEAD_COTIZACION} />
     },
     {
       title: <span>Costo / cotización <Text type="warning">★</Text></span>, dataIndex: 'costoCotizacion', key: 'cc', align: 'right', width: 130,
       sorter: (a, b) => (a.costoCotizacion ?? 1e12) - (b.costoCotizacion ?? 1e12),
       render: (v, r) => <CeldaSem valor={v} sem={r.semaforos.COSTO_COTIZACION} fmt={clp} />
     },
-    { title: 'Visitas', dataIndex: 'visitasRealizadas', key: 'vis', align: 'right', width: 80, render: (v, r) => r.campanaId ? num(v) : '—' },
-    { title: 'Ventas', key: 'ven', align: 'right', width: 110, render: (_, r) => r.campanaId ? <span>{num(r.ventas)}{r.ventas ? <Text type="secondary" style={{ fontSize: 11 }}> · {num(r.ufVendidas, 1)} UF</Text> : null}</span> : '—' },
+    { title: 'Visitas', dataIndex: 'visitasRealizadas', key: 'vis', align: 'right', width: 80, render: (v) => num(v) },
+    { title: 'Ventas', key: 'ven', align: 'right', width: 110, render: (_, r) => <span>{num(r.ventas)}{r.ventas ? <Text type="secondary" style={{ fontSize: 11 }}> · {num(r.ufVendidas, 1)} UF</Text> : null}</span> },
     { title: 'CAC', dataIndex: 'cac', key: 'cac', align: 'right', width: 110, render: (v, r) => <CeldaSem valor={v} sem={r.semaforos.CAC} fmt={clp} /> },
     { title: '1er contacto', dataIndex: 'horasPrimerContactoMediana', key: 'h1', align: 'right', width: 105, render: (v, r) => <CeldaSem valor={v} sem={r.semaforos.TIEMPO_PRIMER_CONTACTO} fmt={horas} /> },
     { title: 'Sin gestión 48 h', dataIndex: 'pctSinGestion48h', key: 'sg', align: 'right', width: 120, render: (v, r) => <CeldaSem valor={v} sem={r.semaforos.LEADS_SIN_GESTION_48H} fmt={pctF} /> },
@@ -551,7 +567,7 @@ export default function Rrss() {
 
                   <Col xs={24} lg={14}>
                     <Card size="small" title="Embudo del período" extra={<Text type="secondary" style={{ fontSize: 12 }}>Escala logarítmica para que se vean los pasos chicos</Text>}>
-                      <Embudo t={data.totales} />
+                      <Embudo pasos={data.embudo} periodoAnterior={data.periodoAnterior} />
                     </Card>
                   </Col>
                   <Col xs={24} lg={10}>

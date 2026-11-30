@@ -10,6 +10,7 @@ const { normalizarRegion, REGIONES } = require('../lib/regiones')
 const ga4 = require('../lib/ga4')
 const clarity = require('../lib/clarity')
 const { rrssSyncWeb } = require('../jobs/rrssSyncWeb')
+const { armarEmbudo } = require('../lib/rrssEmbudo')
 
 // Fechas del período en UTC puro (rrss_meta_diario.fecha es DATE; Prisma lo entrega como medianoche UTC)
 const dia = (s, def) => {
@@ -54,17 +55,22 @@ function semaforo(umbral, valor, med = null, muestra = null) {
   return 'rojo'
 }
 
-// ── Embudo del CRM por campaña del catálogo ──────────────────────
-// Devuelve { [campanaId]: { leadsCRM, contactados, cotizados, visitasAgendadas, visitasRealizadas, ventas, ufVendidas,
-//            sinGestion48h, horasPrimerContacto: [..] } } para los leads creados en [desde, hasta].
-async function embudoCRM(campanaIds, desde, hasta) {
-  if (!campanaIds.length) return {}
-  const ids = Prisma.join(campanaIds)
+// ── Embudo del CRM por campaña de Meta ────────────────────────────
+// Base = leads que Meta registró en [desde, hasta) y que cruzaron con un lead del CRM (rrss_meta_leads.leadId).
+// Así "Leads en el CRM" nunca supera a "Leads en Meta" y los pasos siguientes (contactados, cotizados, visita,
+// venta) se miden sobre ese mismo conjunto. Los leads del CRM con la campaña pero sin lead de Meta en el período
+// (reingresos, otros orígenes) quedan fuera del embudo a propósito.
+// Devuelve { [campanaMetaId]: { leadsCRM, contactados, cotizados, visitasAgendadas, visitasRealizadas, ventas, ufVendidas,
+//            sinGestion48h, con48h, horasContacto: [..] } }
+async function embudoCRM(campanaMetaIds, desde, hasta) {
+  if (!campanaMetaIds.length) return {}
+  const ids = Prisma.join(campanaMetaIds)
   const filas = await prisma.$queryRaw`
     WITH base AS (
-      SELECT l.id, l."campanaId", l."creadoEn"
-      FROM leads l
-      WHERE l."campanaId" IN (${ids}) AND l."creadoEn" >= ${desde} AND l."creadoEn" < ${hasta}
+      SELECT DISTINCT ON (ml."campaignId", l.id) l.id, ml."campaignId" AS "campanaMetaId", l."creadoEn"
+      FROM rrss_meta_leads ml
+      JOIN leads l ON l.id = ml."leadId"
+      WHERE ml."campaignId" IN (${ids}) AND ml."creadoMeta" >= ${desde} AND ml."creadoMeta" < ${hasta}
     ),
     primer_contacto AS (
       SELECT b.id AS lead_id, MIN(t.fecha) AS fecha
@@ -86,7 +92,7 @@ async function embudoCRM(campanaIds, desde, hasta) {
       SELECT v."leadId", COUNT(*)::int AS ventas, COALESCE(SUM(v."precioFinalUF"), 0) AS uf
       FROM ventas v JOIN base b ON b.id = v."leadId" WHERE v.estado <> 'ANULADO' GROUP BY v."leadId"
     )
-    SELECT b."campanaId",
+    SELECT b."campanaMetaId",
       COUNT(*)::int AS leads,
       COUNT(pc.lead_id)::int AS contactados,
       COUNT(cot."leadId")::int AS cotizados,
@@ -103,10 +109,16 @@ async function embudoCRM(campanaIds, desde, hasta) {
     LEFT JOIN vis_ag ON vis_ag."leadId" = b.id
     LEFT JOIN vis_ok ON vis_ok."leadId" = b.id
     LEFT JOIN ven ON ven."leadId" = b.id
-    GROUP BY b."campanaId"`
+    GROUP BY b."campanaMetaId"`
+  // Formularios que Meta recibió en el período (crucen o no): es la base real del paso "Leads en Meta" del embudo.
+  const forms = await prisma.rrssMetaLead.groupBy({
+    by: ['campaignId'], where: { campaignId: { in: campanaMetaIds }, creadoMeta: { gte: desde, lt: hasta } }, _count: { _all: true },
+  })
   const out = {}
+  for (const f of forms) out[f.campaignId] = { leadsMetaForm: f._count._all, leadsCRM: 0, contactados: 0, cotizados: 0, visitasAgendadas: 0, visitasRealizadas: 0, ventas: 0, ufVendidas: 0, sinGestion48h: 0, con48h: 0, horasContacto: [] }
   for (const f of filas) {
-    out[f.campanaId] = {
+    out[f.campanaMetaId] = {
+      leadsMetaForm: out[f.campanaMetaId]?.leadsMetaForm || 0,
       leadsCRM: f.leads, contactados: f.contactados, cotizados: f.cotizados,
       visitasAgendadas: f.visitas_agendadas, visitasRealizadas: f.visitas_realizadas,
       ventas: f.ventas, ufVendidas: Number(f.uf_vendidas),
@@ -230,13 +242,12 @@ async function construirInforme(desde, hasta) {
     ufHoy(), frecuenciaReciente(7), frecuenciaReciente(30),
     alcanceReal(iso(desde), iso(new Date(hasta.getTime() - 1))),
   ])
-  const campanaIds = [...new Set(mapa.map(m => m.campanaId).filter(Boolean))]
-  const crm = await embudoCRM(campanaIds, desde, hasta)
+  const crm = await embudoCRM(mapa.map(m => m.campanaMetaId), desde, hasta)
 
   const campanas = []
   for (const m of mapa) {
     const mc = metaC[m.campanaMetaId]
-    const c = m.campanaId ? crm[m.campanaId] : null
+    const c = crm[m.campanaMetaId]
     if (!mc && !c) continue // sin datos en el período
     const g = mc?.gasto || 0
     const d = desg[m.campanaMetaId]
@@ -254,7 +265,7 @@ async function construirInforme(desde, hasta) {
       pctAudienceNetwork: d?.gastoTotal ? Math.round((d.gastoAN / d.gastoTotal) * 1000) / 10 : null,
       pctLeads65: d?.leadsTotal ? Math.round((d.leads65 / d.leadsTotal) * 1000) / 10 : (d?.impTotal ? Math.round((d.imp65 / d.impTotal) * 1000) / 10 : null),
       leadsPerdidosEntrega: perdidos[m.campanaMetaId] || 0,
-      leadsCRM: c?.leadsCRM || 0, contactados: c?.contactados || 0, cotizados: c?.cotizados || 0,
+      leadsMetaForm: c?.leadsMetaForm || 0, leadsCRM: c?.leadsCRM || 0, contactados: c?.contactados || 0, cotizados: c?.cotizados || 0,
       visitasAgendadas: c?.visitasAgendadas || 0, visitasRealizadas: c?.visitasRealizadas || 0,
       ventas: c?.ventas || 0, ufVendidas: c?.ufVendidas || 0,
       sinGestion48h: c?.sinGestion48h || 0, con48h: c?.con48h || 0,
@@ -270,7 +281,7 @@ async function construirInforme(desde, hasta) {
     fila.pctLeadsPerdidos = pct(fila.leadsPerdidosEntrega, fila.leadsMeta)
     fila.horasPrimerContactoMediana = mediana(fila.horasContacto)
     fila.pesosVendidos = uf ? Math.round(fila.ufVendidas * uf) : null
-    fila.roas = m.campanaId && uf && g && fila.ventas ? Math.round((fila.ufVendidas * uf / g) * 10) / 10 : null // sin ventas → sin dato, no "Mal"
+    fila.roas = uf && g && fila.ventas ? Math.round((fila.ufVendidas * uf / g) * 10) / 10 : null // sin ventas → sin dato, no "Mal"
     delete fila.horasContacto
     fila._horas = c?.horasContacto || []
     campanas.push(fila)
@@ -281,7 +292,7 @@ async function construirInforme(desde, hasta) {
   const sum = (k) => campanas.reduce((a, c) => a + (c[k] || 0), 0)
   const t = {
     gasto: sum('gasto'), impresiones: sum('impresiones'), clics: sum('clics'), clicsEnlace: sum('clicsEnlace'),
-    leadsMeta: sum('leadsMeta'), leadsCRM: sum('leadsCRM'), contactados: sum('contactados'), cotizados: sum('cotizados'),
+    leadsMeta: sum('leadsMeta'), leadsMetaForm: sum('leadsMetaForm'), leadsCRM: sum('leadsCRM'), contactados: sum('contactados'), cotizados: sum('cotizados'),
     visitasAgendadas: sum('visitasAgendadas'), visitasRealizadas: sum('visitasRealizadas'), ventas: sum('ventas'),
     ufVendidas: Math.round(sum('ufVendidas') * 100) / 100, leadsPerdidosEntrega: sum('leadsPerdidosEntrega'),
     sinGestion48h: sum('sinGestion48h'), con48h: sum('con48h'),
@@ -308,6 +319,19 @@ async function construirInforme(desde, hasta) {
   t.frecuenciaPeriodo = alc.cuenta?.frecuencia ?? null
   campanas.forEach(c => delete c._horas)
   return { totales: t, campanas }
+}
+
+// Conteos del embudo de un período (liviano: sin alcance real ni semáforos). Para comparar con el período anterior.
+async function embudoResumen(desde, hasta) {
+  const [mapa, metaC] = await Promise.all([
+    prisma.rrssCampanaMapa.findMany({ select: { campanaMetaId: true } }),
+    metaPorCampana(desde, hasta),
+  ])
+  const crm = await embudoCRM(mapa.map(m => m.campanaMetaId), desde, hasta)
+  const t = { impresiones: 0, clicsEnlace: 0, leadsMeta: 0, leadsMetaForm: 0, leadsCRM: 0, contactados: 0, cotizados: 0, visitasRealizadas: 0, ventas: 0 }
+  for (const mc of Object.values(metaC)) { t.impresiones += mc.impresiones || 0; t.clicsEnlace += mc.clicsEnlace || 0; t.leadsMeta += mc.leadsMeta || 0 }
+  for (const c of Object.values(crm)) { t.leadsMetaForm += c.leadsMetaForm; t.leadsCRM += c.leadsCRM; t.contactados += c.contactados; t.cotizados += c.cotizados; t.visitasRealizadas += c.visitasRealizadas; t.ventas += c.ventas }
+  return t
 }
 
 // Medianas de la cuenta (últimos 90 días) para los umbrales relativos
@@ -354,14 +378,20 @@ async function datosInforme(query = {}) {
     const hasta = new Date(hastaIncl.getTime() + 86400000) // exclusivo
     const desde = dia(query.desde, new Date(hastaIncl.getTime() - 29 * 86400000))
 
-    const [inf, umbrales, med, ultimoSync] = await Promise.all([
+    // Período anterior de igual duración, pegado al actual (para la comparación del embudo)
+    const dur = hasta.getTime() - desde.getTime()
+    const desdeAnt = new Date(desde.getTime() - dur)
+    const [inf, umbrales, med, ultimoSync, anterior] = await Promise.all([
       construirInforme(desde, hasta),
       prisma.rrssUmbral.findMany({ orderBy: { orden: 'asc' } }),
       medianasCuenta(),
       prisma.rrssSyncLog.findFirst({ where: { fuente: 'META', ok: true }, orderBy: { inicio: 'desc' } }),
+      embudoResumen(desdeAnt, desde),
     ])
     anotarSemaforos(inf.totales, umbrales, med)
     inf.campanas.forEach(c => anotarSemaforos(c, umbrales, med))
+    const hayAnterior = anterior.impresiones > 0 || anterior.leadsMeta > 0
+    inf.embudo = armarEmbudo(inf.totales, hayAnterior ? anterior : null, umbrales)
 
     // Serie diaria (nivel campaña sumado) para el gráfico
     const serieRaw = await prisma.rrssMetaDiario.groupBy({
@@ -384,6 +414,7 @@ async function datosInforme(query = {}) {
 
     return {
       periodo: { desde: iso(desde), hasta: iso(new Date(hasta.getTime() - 1)) },
+      periodoAnterior: hayAnterior ? { desde: iso(desdeAnt), hasta: iso(new Date(desde.getTime() - 1)) } : null,
       medianas90d: med, umbrales, ultimoSync: ultimoSync?.fin || null,
       metaConfigurada: meta.metaDisponible(),
       ...inf, serie, desgloses,

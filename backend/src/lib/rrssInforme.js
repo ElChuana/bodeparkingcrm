@@ -98,29 +98,35 @@ async function generarInformeHtml(query = {}) {
   const uw = (k) => webD.umbrales.find(x => x.clave === k)
   const periodo = `${fechaL(inf.periodo.desde)} – ${fechaL(inf.periodo.hasta)}`
 
-  // Embudo
-  const pasos = [
-    ['Impresiones', t.impresiones, 'Veces que se mostró el anuncio'], ['Clics en el enlace', t.clicsEnlace, 'Entraron al formulario'],
-    ['Leads en Meta', t.leadsMeta, 'Dejaron sus datos'], ['Leads en el CRM', t.leadsCRM, 'Llegaron al CRM (campañas vinculadas)'],
-    ['Contactados', t.contactados, 'Con al menos una gestión del vendedor'], ['Cotizados', t.cotizados, 'Recibieron cotización'],
-    ['Visita presencial', t.visitasRealizadas, 'Fueron a ver la unidad'], ['Ventas', t.ventas, `${num(t.ufVendidas, 1)} UF`],
-  ]
-  const maxP = Math.max(1, ...pasos.map(p => p[1] || 0))
+  // Embudo (pasos armados en lib/rrssEmbudo.js: lenguaje simple + comparación con el período anterior + semáforo)
+  const TEND = { mejor: ['▲ mejor que el período anterior', '#0f9d58'], peor: ['▼ peor que el período anterior', '#b91c1c'], igual: ['= igual que el período anterior', '#64748b'] }
+  const pasos = inf.embudo || []
+  const maxP = Math.max(1, ...pasos.map(p => p.valor || 0))
   const embudo = pasos.map((p, i) => {
-    const prev = i ? pasos[i - 1][1] : null
-    const w = p[1] > 0 ? Math.max(4, Math.log10(p[1] + 1) / Math.log10(maxP + 1) * 100) : 0
-    return `<div class="fe"><div class="et">${p[0]}<div class="nota">${p[2]}</div></div><div class="barra"><span style="width:${w.toFixed(1)}%"></span></div><div class="ci"><b>${num(p[1])}</b>${prev ? `<br>${pct(prev ? p[1] / prev * 100 : null)} del anterior` : ''}</div></div>`
+    const w = p.valor > 0 ? Math.max(4, Math.log10(p.valor + 1) / Math.log10(maxP + 1) * 100) : 0
+    let der = '<span class="nota">Punto de partida</span>'
+    if (i > 0) {
+      const semP = p.semaforo ? ` ${sem(p.semaforo)}` : (p.muestraChica ? ` ${sem('muestra')}` : '')
+      const t = p.comparacion ? TEND[p.comparacion.tendencia] : null
+      der = `<div class="tx" title="${esc(p.tooltip)}"><b>${esc(p.texto || 'Sin dato')}</b>${semP}</div>`
+        + (t ? `<div class="cmp" style="color:${t[1]}">${t[0]} <span class="nota">(${esc(p.comparacion.textoAnterior)})</span></div>` : '')
+        + `<div class="nota">${esc(p.tooltip)}</div>`
+    }
+    return `<div class="fe"><div class="et">${esc(p.label)}${p.nota ? `<div class="nota">${esc(p.nota)}</div>` : ''}</div><div class="barra"><span style="width:${w.toFixed(1)}%"></span><b class="nb" style="color:${w > 30 ? '#fff' : 'var(--texto)'}">${num(p.valor)}</b></div><div class="ci">${der}</div></div>`
   }).join('')
+  const notaEmbudo = inf.periodoAnterior
+    ? `Comparado con el período anterior de igual duración (${fechaL(inf.periodoAnterior.desde)} – ${fechaL(inf.periodoAnterior.hasta)}); "=" cuando la diferencia es menor al 10%.`
+    : 'Sin período anterior con datos para comparar.'
 
   // Tabla por campaña
   const estadoL = { ACTIVA: 'Activa', FINALIZADA: 'Finalizada', PAUSADA: 'Pausada' }
   const filasC = inf.campanas.map(r => `<tr>
     <td><b>${esc(r.nombreMeta)}</b><div class="nota">${estadoL[r.estado] || ''}${r.nombreCRM ? (r.nombreCRM.trim().toLowerCase() === r.nombreMeta.trim().toLowerCase() ? ' · vinculada ✓' : ` · CRM: ${esc(r.nombreCRM)}`) : ' · sin campaña del CRM'}</div></td>
     <td class="n">${clp(r.gasto)}</td><td class="n">${num(r.leadsMeta)}</td><td class="n">${clp(r.cpl)} ${sem(r.semaforos.CPL)}</td>
-    <td class="n">${r.campanaId ? num(r.leadsCRM) : '—'}</td>
-    <td class="n">${r.campanaId ? `${num(r.cotizados)} · ${pct(r.tasaLeadCotizacion)} ${sem(r.semaforos.TASA_LEAD_COTIZACION)}` : '—'}</td>
+    <td class="n">${num(r.leadsCRM)}</td>
+    <td class="n">${num(r.cotizados)} · ${pct(r.tasaLeadCotizacion)} ${sem(r.semaforos.TASA_LEAD_COTIZACION)}</td>
     <td class="n">${clp(r.costoCotizacion)} ${sem(r.semaforos.COSTO_COTIZACION)}</td>
-    <td class="n">${r.campanaId ? num(r.visitasRealizadas) : '—'}</td><td class="n">${r.campanaId ? num(r.ventas) : '—'}</td>
+    <td class="n">${num(r.visitasRealizadas)}</td><td class="n">${num(r.ventas)}</td>
     <td class="n">${horas(r.horasPrimerContactoMediana)} ${sem(r.semaforos.TIEMPO_PRIMER_CONTACTO)}</td>
     <td class="n">${pct(r.pctSinGestion48h)} ${sem(r.semaforos.LEADS_SIN_GESTION_48H)}</td>
   </tr>`).join('')
@@ -167,11 +173,12 @@ async function generarInformeHtml(query = {}) {
   h2{font-size:9pt;margin:15px 0 4px;text-transform:uppercase;letter-spacing:.04em;color:var(--gris);break-after:avoid}
   h2 .hint{float:right;font-size:7.5pt;text-transform:none;letter-spacing:0;color:var(--texto-2);font-weight:400}
   .embudo{border:1px solid var(--borde);border-radius:8px;padding:10px 12px;margin-bottom:4px}
-  .fe{display:grid;grid-template-columns:150px 1fr 120px;gap:9px;align-items:center;margin-bottom:6px}
+  .fe{display:grid;grid-template-columns:130px 1fr 300px;gap:9px;align-items:center;margin-bottom:7px}
   .fe .et{font-size:8.5pt;font-weight:600}
   .barra{background:#eef2f5;border-radius:5px;height:15px;overflow:hidden}
-  .barra span{display:block;height:100%;background:linear-gradient(90deg,var(--marca),var(--marca-dark))}
-  .fe .ci{text-align:right;font-variant-numeric:tabular-nums;font-size:8pt;color:var(--texto-2)} .fe .ci b{color:var(--texto);font-size:9.5pt}
+  .barra{position:relative} .barra span{display:block;height:100%;background:linear-gradient(90deg,var(--marca),var(--marca-dark))}
+  .barra .nb{position:absolute;left:6px;top:1px;font-size:8pt;font-variant-numeric:tabular-nums}
+  .fe .ci{text-align:left;font-size:8pt;color:var(--texto-2);line-height:1.3} .fe .ci .tx b{color:var(--texto);font-size:8.6pt} .fe .ci .cmp{font-size:7.6pt;font-weight:600}
   table{width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:6px}
   thead{display:table-header-group}
   th{text-align:left;background:#f4f7f9;padding:4px 6px;font-size:6.8pt;text-transform:uppercase;letter-spacing:.03em;color:var(--texto-2);border-top:2px solid var(--borde);border-bottom:1px solid var(--borde)}
@@ -200,7 +207,7 @@ ${kpiHtml({ titulo: 'Retorno de la pauta (ROAS)', valor: t.roas == null ? '—' 
 </div>
 
 <h2>2. Embudo del período <span class="hint">barras en escala logarítmica para que se vean los pasos chicos</span></h2>
-<div class="embudo">${embudo}</div>
+<div class="embudo">${embudo}<p class="nota" style="margin:4px 0 0">${esc(notaEmbudo)}</p></div>
 <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
 ${kpiHtml({ titulo: 'CTR de enlace', valor: pct(t.ctrEnlace), semaforo: t.semaforos.CTR_ENLACE, umbral: u('CTR_ENLACE') })}
 ${kpiHtml({ titulo: 'Conversión del formulario', valor: pct(t.convFormulario), semaforo: t.semaforos.CONV_FORMULARIO, umbral: u('CONV_FORMULARIO') })}
