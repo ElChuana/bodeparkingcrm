@@ -436,6 +436,12 @@
   - `/voz/inicio` también devuelve `nombre_completo` (para que el agente no vuelva a preguntarlo)
   - La key del agente se configura con `VOZ_API_KEY_NOMBRE` (en prod: `Evenlabs`). Si el nombre no calza, `/voz/inicio` responde 403 y **la llamada no parte** (ElevenLabs exige `primer_mensaje`)
   - Los rangos de precio salen de `GET /disponibilidad` — no se duplicaron
+- **Llamada automática de Marcela a leads nuevos** (`lib/autollamada.js`, job `jobs/autollamadas.js` cada 10 min, tests `tests/autollamada.test.js`) — dic 2026
+  - Al crear un lead NUEVO por `POST /leads` (formulario web, conector Meta) se dispara la llamada saliente por ElevenLabs al instante (`autollamarEnSegundoPlano`, no bloquea la respuesta). **Webinar y Comuro no se llaman** (no están cableados)
+  - Solo en horario de Chile: L-V 9-20, sáb 10-14 (`HORARIO`). Fuera de horario, el job los llama al abrir la ventana (leads NUEVO de los últimos 3 días, máx 3 por vuelta, 1 min entre llamadas)
+  - Solo celulares chilenos y nombres reales (`esTelefonoChileno`/`esNombreBasura` de `lib/rrss.js`); solo etapa NUEVO
+  - **Una sola llamada por lead**: antes de marcar deja una NOTA con `[Marcela-auto]` (candado, visible en el timeline) y luego la actualiza con el resultado del disparo. El resultado de la conversación lo registra `/voz/post-llamada`
+  - Env: `VOZ_AUTOLLAMADA=on` (interruptor), `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PHONE_NUMBER_ID`, `VOZ_AUTOLLAMADA_DESDE` (ISO: no llama leads creados antes — evita llamar el backlog al activar)
 - `GET /disponibilidad` además devuelve `direccion` del edificio, `valorUF` y `precioCLP` {min,max} (UF vigente de `uf_diaria`, redondeado a $10.000) por tipo y por edificio
 - Deduplicación: por email/teléfono + similitud nombre (Levenshtein ≥ 0.6). El **teléfono se compara normalizado** (solo dígitos, últimos 9) vía `regexp_replace` en Postgres: el proveedor manda el mismo número como "9 7641 7336" y "+56976417336"
 - `lib/webinar.js` — funciones puras del webhook (nombre "Apellido, Nombre", teléfono, parseo de fecha independiente de la TZ del proceso, enlace, tipo de visita, enrutado por `estado`, etapas). Testeadas sin BD en `tests/webinar.test.js`

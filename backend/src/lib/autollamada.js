@@ -1,0 +1,147 @@
+// Llamada automática de Marcela (agente de voz ElevenLabs) a cada lead NUEVO.
+//
+// - Al crear un lead por POST /api/public/leads (formulario web, conector Meta)
+//   se llama al instante si estamos en horario de llamadas.
+// - Fuera de horario no se llama: el job `autollamadas` (cada 10 min) toma los
+//   leads pendientes cuando se abre la ventana.
+// - Cada lead se llama UNA sola vez: antes de marcar se deja una NOTA con la
+//   marca [Marcela-auto] en su timeline (es el "candado" y queda a la vista).
+// - El resultado de la llamada (resumen, no contestó, reunión) lo registra el
+//   webhook post-llamada (controllers/vozController.js).
+//
+// Se activa con VOZ_AUTOLLAMADA=on y necesita ELEVENLABS_API_KEY,
+// ELEVENLABS_AGENT_ID y ELEVENLABS_PHONE_NUMBER_ID (número SIP de Zadarma).
+
+const prisma = require('./prisma')
+const { esTelefonoChileno, esNombreBasura } = require('./rrss')
+
+const MARCA = '[Marcela-auto]'
+const TZ = 'America/Santiago'
+
+// ─── Horario de llamadas (hora de Chile) ──────────────────────────
+// Lunes a viernes 9:00–20:00 · sábado 10:00–14:00 · domingo no.
+const HORARIO = {
+  1: [9, 20], 2: [9, 20], 3: [9, 20], 4: [9, 20], 5: [9, 20],
+  6: [10, 14],
+}
+
+function horaChile(fecha = new Date()) {
+  const partes = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: TZ, weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+  }).formatToParts(fecha).map(p => [p.type, p.value]))
+  const dia = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[partes.weekday]
+  return { dia, minutos: Number(partes.hour) * 60 + Number(partes.minute) }
+}
+
+function dentroDeHorario(fecha = new Date()) {
+  const { dia, minutos } = horaChile(fecha)
+  const v = HORARIO[dia]
+  return !!v && minutos >= v[0] * 60 && minutos < v[1] * 60
+}
+
+// "+56 9 7641 7336" / "976417336" / "56976417336" → "+56976417336"; null si no es celular chileno
+function aE164Chile(tel) {
+  if (!esTelefonoChileno(tel)) return null
+  return '+56' + String(tel).replace(/\D/g, '').slice(-9)
+}
+
+// ¿Es llamable este lead? Devuelve el motivo si no.
+function motivoNoLlamar({ lead, contacto }) {
+  if (!lead || !contacto) return 'sin lead'
+  if (lead.etapa !== 'NUEVO') return `etapa ${lead.etapa}`
+  if (!aE164Chile(contacto.telefono)) return 'teléfono no es celular chileno'
+  if (esNombreBasura(contacto.nombre)) return 'nombre de relleno'
+  return null
+}
+
+const activa = () => process.env.VOZ_AUTOLLAMADA === 'on'
+  && process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_AGENT_ID && process.env.ELEVENLABS_PHONE_NUMBER_ID
+
+async function iniciarLlamada(numero) {
+  const r = await fetch('https://api.elevenlabs.io/v1/convai/sip-trunk/outbound-call', {
+    method: 'POST',
+    headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      agent_id: process.env.ELEVENLABS_AGENT_ID,
+      agent_phone_number_id: process.env.ELEVENLABS_PHONE_NUMBER_ID,
+      to_number: numero,
+    }),
+    signal: AbortSignal.timeout(20_000),
+  })
+  const d = await r.json().catch(() => ({}))
+  return { ok: r.ok && d.success !== false, conversationId: d.conversation_id || null, mensaje: d.message || `HTTP ${r.status}` }
+}
+
+const enCurso = new Set() // evita doble disparo dentro del mismo proceso
+
+/**
+ * Llama al lead si corresponde. Nunca lanza: los errores quedan en la nota.
+ * @returns {Promise<string>} qué pasó (para logs)
+ */
+async function autollamarLead(leadId) {
+  if (!activa()) return 'desactivada'
+  if (!dentroDeHorario()) return 'fuera de horario'
+  if (enCurso.has(leadId)) return 'en curso'
+  enCurso.add(leadId)
+  try {
+    const lead = await prisma.lead.findUnique({ where: { id: leadId }, include: { contacto: true } })
+    const motivo = motivoNoLlamar({ lead, contacto: lead?.contacto })
+    if (motivo) return `no se llama: ${motivo}`
+
+    const ya = await prisma.interaccion.findFirst({ where: { leadId, descripcion: { contains: MARCA } }, select: { id: true } })
+    if (ya) return 'ya llamado'
+
+    const numero = aE164Chile(lead.contacto.telefono)
+    // Candado: la nota va ANTES de marcar, así un reintento nunca llama dos veces
+    const nota = await prisma.interaccion.create({
+      data: { leadId, tipo: 'NOTA', descripcion: `📞 Marcela (IA) llamando automáticamente al ${numero}… ${MARCA}` },
+    })
+    let res
+    try {
+      res = await iniciarLlamada(numero)
+    } catch (err) {
+      res = { ok: false, mensaje: err.message }
+    }
+    await prisma.interaccion.update({
+      where: { id: nota.id },
+      data: {
+        descripcion: res.ok
+          ? `📞 Marcela (IA) llamó automáticamente al ${numero}. El resultado queda en la actividad de la llamada. ${MARCA}`
+          : `⚠️ Marcela (IA) no pudo llamar al ${numero}: ${res.mensaje}. ${MARCA}`,
+      },
+    })
+    return res.ok ? `llamando (${res.conversationId})` : `falló: ${res.mensaje}`
+  } catch (err) {
+    console.error('[Autollamada]', leadId, err)
+    return `error: ${err.message}`
+  } finally {
+    enCurso.delete(leadId)
+  }
+}
+
+// Para usar justo después de crear un lead: no bloquea la respuesta HTTP
+function autollamarEnSegundoPlano(leadId) {
+  setImmediate(() => autollamarLead(leadId).then(r => console.log('[Autollamada]', leadId, r)))
+}
+
+// Leads NUEVOS de los últimos 3 días que todavía no se han llamado (para el job)
+async function leadsPendientes(limite = 3) {
+  const desde = new Date(Date.now() - 3 * 24 * 3600 * 1000)
+  const creadoDesde = new Date(process.env.VOZ_AUTOLLAMADA_DESDE || 0)
+  return prisma.lead.findMany({
+    where: {
+      etapa: 'NUEVO',
+      creadoEn: { gte: desde > creadoDesde ? desde : creadoDesde },
+      interacciones: { none: { descripcion: { contains: MARCA } } },
+      contacto: { telefono: { not: null } },
+    },
+    orderBy: { creadoEn: 'asc' },
+    take: limite,
+    select: { id: true },
+  })
+}
+
+module.exports = {
+  MARCA, HORARIO, horaChile, dentroDeHorario, aE164Chile, motivoNoLlamar,
+  autollamarLead, autollamarEnSegundoPlano, leadsPendientes,
+}

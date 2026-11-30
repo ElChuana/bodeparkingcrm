@@ -5,6 +5,7 @@ const { vincularCampana, campanaTrasReingreso, textoCambioCampana } = require('.
 const { notificarLead } = require('../lib/notifications')
 const { VENDEDOR_FALLBACK_ID } = require('../config')
 const { ufVigente } = require('../lib/uf')
+const { autollamarEnSegundoPlano } = require('../lib/autollamada')
 const { extraerMetaIdDeNotas, limpiarPrefijoConector } = require('../lib/rrss')
 const {
   splitNombre, normalizarTelefono, parsearFechaHoraCita, detectarEnlaceReunion,
@@ -288,6 +289,9 @@ const crearLead = async (req, res) => {
         descripcion: `Lead ingresado vía API (${req.apiKey.nombre})${campana ? ` · Campaña: ${campana}` : ''}`,
       }
     })
+
+    // Marcela (agente de voz) llama al lead nuevo al instante, si está activada y es horario
+    autollamarEnSegundoPlano(lead.id)
 
     return res.status(201).json({
       ok: true,
