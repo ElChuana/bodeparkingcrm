@@ -54,6 +54,7 @@ app.use('/api/dashboard',   require('./routes/dashboard'))
 app.use('/api/reportes',    require('./routes/reportes'))
 app.use('/api/reportes-ia', require('./routes/reportesIa'))
 app.use('/api/rrss',        require('./routes/rrss')) // módulo RRSS (marketing Meta Ads)
+app.use('/api/voz',         require('./routes/voz'))  // dashboard del agente de voz Marcela
 app.use('/api/reportes-semanal', require('./routes/reportesSemanal'))
 app.use('/api/cotizaciones', require('./routes/cotizaciones'))
 app.use('/api/reuniones',   require('./routes/reuniones'))

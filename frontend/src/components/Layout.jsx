@@ -8,7 +8,7 @@ import {
   DollarOutlined, TagOutlined, CarOutlined, KeyOutlined,
   BarChartOutlined, UserSwitchOutlined, ThunderboltOutlined,
   MenuOutlined, LogoutOutlined, CalendarOutlined, PercentageOutlined, ApiOutlined, SettingOutlined,
-  BellOutlined, FileTextOutlined, MailOutlined, FundOutlined
+  BellOutlined, FileTextOutlined, MailOutlined, FundOutlined, PhoneOutlined
 } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
 import api from '../services/api'
@@ -71,6 +71,7 @@ function SidebarContent({ selectedKey, onNavigate }) {
         { key: '/equipo',                label: 'Equipo',           icon: <UserSwitchOutlined />,  roles: ['GERENTE'],              modulo: 'equipo' },
         { key: '/reporte-semanal',       label: 'Reporte semanal',  icon: <BarChartOutlined />,    roles: ['GERENTE'],              modulo: 'reporte-semanal' },
         { key: '/rrss',                  label: 'RRSS · Marketing', icon: <FundOutlined />,        roles: ['GERENTE','JEFE_VENTAS'], modulo: 'rrss' },
+        { key: '/marcela',               label: 'Marcela · Bot de voz', icon: <PhoneOutlined />,   roles: ['GERENTE','JEFE_VENTAS'], modulo: 'marcela' },
         { key: '/automatizaciones',      label: 'Automatizaciones', icon: <ThunderboltOutlined />, roles: ['GERENTE','JEFE_VENTAS'], modulo: 'automatizaciones' },
         { key: '/configuracion/api-keys',label: 'API Keys',         icon: <ApiOutlined />,         roles: ['GERENTE'],              modulo: 'api-keys' },
       ]

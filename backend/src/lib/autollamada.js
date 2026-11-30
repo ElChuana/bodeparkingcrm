@@ -1,7 +1,7 @@
 // Llamada automática de Marcela (agente de voz ElevenLabs) a cada lead NUEVO.
 //
 // - Al crear un lead por POST /api/public/leads (formulario web, conector Meta)
-//   se llama al instante si estamos en horario de llamadas.
+//   se llama al instante si estamos en horario de llamadas. Los de WEBINAR no se llaman.
 // - Fuera de horario no se llama: el job `autollamadas` (cada 10 min) toma los
 //   leads pendientes cuando se abre la ventana.
 // - Cada lead se llama UNA sola vez: antes de marcar se deja una NOTA con la
@@ -49,6 +49,8 @@ function aE164Chile(tel) {
 function motivoNoLlamar({ lead, contacto }) {
   if (!lead || !contacto) return 'sin lead'
   if (lead.etapa !== 'NUEVO') return `etapa ${lead.etapa}`
+  // Los leads de webinar NO se llaman (decisión de gerencia, 30-nov-2026)
+  if (lead.campanaRef?.esWebinar || /webinar/i.test(lead.campana || '')) return 'lead de webinar'
   if (!aE164Chile(contacto.telefono)) return 'teléfono no es celular chileno'
   if (esNombreBasura(contacto.nombre)) return 'nombre de relleno'
   return null
@@ -84,7 +86,7 @@ async function autollamarLead(leadId) {
   if (enCurso.has(leadId)) return 'en curso'
   enCurso.add(leadId)
   try {
-    const lead = await prisma.lead.findUnique({ where: { id: leadId }, include: { contacto: true } })
+    const lead = await prisma.lead.findUnique({ where: { id: leadId }, include: { contacto: true, campanaRef: { select: { esWebinar: true } } } })
     const motivo = motivoNoLlamar({ lead, contacto: lead?.contacto })
     if (motivo) return `no se llama: ${motivo}`
 
@@ -134,6 +136,9 @@ async function leadsPendientes(limite = 3) {
       creadoEn: { gte: desde > creadoDesde ? desde : creadoDesde },
       interacciones: { none: { descripcion: { contains: MARCA } } },
       contacto: { telefono: { not: null } },
+      // OR con null explícito: NOT(campana ILIKE …) descarta las filas con campana NULL
+      OR: [{ campana: null }, { NOT: { campana: { contains: 'webinar', mode: 'insensitive' } } }],
+      NOT: { campanaRef: { esWebinar: true } },
     },
     orderBy: { creadoEn: 'asc' },
     take: limite,

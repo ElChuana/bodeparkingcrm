@@ -30,6 +30,8 @@ test('motivoNoLlamar: solo NUEVO, celular y nombre real', () => {
   const contacto = { nombre: 'Pilar', telefono: '+56978666678' }
   assert.strictEqual(motivoNoLlamar({ lead: { etapa: 'NUEVO' }, contacto }), null)
   assert.match(motivoNoLlamar({ lead: { etapa: 'PERDIDO' }, contacto }), /etapa/)
+  assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO', campana: 'Webinar Diciembre 2026' }, contacto }), /webinar/)
+  assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO', campanaRef: { esWebinar: true } }, contacto }), /webinar/)
   assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO' }, contacto: { ...contacto, nombre: 'aaaa' } }), /relleno/)
   assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO' }, contacto: { ...contacto, telefono: '22719959' } }), /celular/)
 })

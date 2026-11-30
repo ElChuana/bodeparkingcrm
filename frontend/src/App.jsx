@@ -30,6 +30,7 @@ const Automatizaciones = lazy(() => import('./pages/automatizaciones/Automatizac
 const CotizacionEditor = lazy(() => import('./pages/cotizaciones/CotizacionEditor'))
 const Descuentos = lazy(() => import('./pages/descuentos/Descuentos'))
 const ApiKeys = lazy(() => import('./pages/configuracion/ApiKeys'))
+const Marcela = lazy(() => import('./pages/marcela/Marcela'))
 const MiPerfil = lazy(() => import('./pages/perfil/MiPerfil'))
 const PlantillasEmail = lazy(() => import('./pages/plantillas/PlantillasEmail'))
 const CentroAsignacion = lazy(() => import('./pages/asignacion/CentroAsignacion'))
@@ -131,6 +132,7 @@ export default function App() {
                   <Route path="promociones" element={<RutaProtegida roles={['GERENTE','JEFE_VENTAS']} modulo="promociones"><Promociones /></RutaProtegida>} />
                   <Route path="configuracion/packs-beneficios" element={<RutaProtegida roles={['GERENTE','JEFE_VENTAS']} modulo="packs-beneficios"><PacksBeneficios /></RutaProtegida>} />
                   <Route path="rrss"        element={<RutaProtegida roles={['GERENTE','JEFE_VENTAS']} modulo="rrss"><Rrss /></RutaProtegida>} />
+                  <Route path="marcela"     element={<RutaProtegida roles={['GERENTE','JEFE_VENTAS']} modulo="marcela"><Marcela /></RutaProtegida>} />
                   <Route path="arriendos"   element={<RutaProtegida roles={['GERENTE','JEFE_VENTAS']} modulo="arriendos"><Arriendos /></RutaProtegida>} />
                   <Route path="llaves"      element={<RutaProtegida roles={['GERENTE','JEFE_VENTAS']} modulo="llaves"><Llaves /></RutaProtegida>} />
                   <Route path="equipo"      element={<RutaProtegida roles={['GERENTE']} modulo="equipo"><Equipo /></RutaProtegida>} />
