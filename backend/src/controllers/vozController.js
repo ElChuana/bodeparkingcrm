@@ -14,6 +14,7 @@ const { VOZ_API_KEY_NOMBRE, VENDEDOR_FALLBACK_ID } = require('../config')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, textoActividad,
+  resultadoLlamada, etapaTrasLlamada, ETIQUETA_RESULTADO,
 } = require('../lib/voz')
 const { splitNombre, parsearFechaHoraCita } = require('../lib/webinar')
 const { webhookWebinar } = require('./publicController')
@@ -145,6 +146,30 @@ const rellamada = async (req, res) => {
   }
 }
 
+// Mismo formato de nota que el cambio de etapa manual ("Etapa cambiada: X → Y")
+async function moverEtapaPorLlamada(lead, mov, motivoTxt) {
+  await prisma.lead.update({
+    where: { id: lead.id },
+    data: {
+      etapa: mov.etapa,
+      ...(mov.etapa === 'PERDIDO' && {
+        etapaAntesDePerdido: lead.etapa,
+        motivoPerdidaCat: mov.motivoPerdidaCat,
+        motivoPerdida: mov.motivoPerdidaCat,
+        motivoPerdidaNota: mov.nota || `Llamada de Marcela (IA): ${motivoTxt}`,
+        perdidaAutomatica: true,
+        perdidaAutomaticaEn: new Date(),
+      }),
+    },
+  })
+  await prisma.interaccion.create({
+    data: {
+      leadId: lead.id, tipo: 'NOTA',
+      descripcion: `Etapa cambiada: ${lead.etapa} → ${mov.etapa}. Motivo: llamada de Marcela (IA) — ${motivoTxt}`,
+    },
+  })
+}
+
 // ─── POST /api/public/voz/post-llamada ────────────────────────────
 const postLlamada = async (req, res) => {
   const firma = verificarFirmaElevenLabs({
@@ -208,6 +233,14 @@ const postLlamada = async (req, res) => {
       },
     })
 
+    // Mover el lead en el Kanban según cómo terminó la llamada
+    const resLlamada = resultadoLlamada(evento)
+    const leadActual = await prisma.lead.findUnique({ where: { id: encontrado.lead.id }, select: { id: true, etapa: true } })
+    const mov = etapaTrasLlamada(leadActual.etapa, resLlamada)
+    if (mov && mov.etapa !== leadActual.etapa) {
+      await moverEtapaPorLlamada(leadActual, mov, ETIQUETA_RESULTADO[resLlamada])
+    }
+
     const nombreLead = `${encontrado.contacto.nombre || ''} ${encontrado.contacto.apellido || ''}`.trim()
     if (leadNuevo) {
       await notificarLead({ leadId: encontrado.lead.id, tipo: 'LEAD_NUEVO', mensaje: `📞 Nuevo lead por llamada a Marcela: ${nombreLead}` })
@@ -226,4 +259,4 @@ const postLlamada = async (req, res) => {
   }
 }
 
-module.exports = { inicio, agendar, rellamada, postLlamada, soloKeyVoz }
+module.exports = { inicio, agendar, rellamada, postLlamada, soloKeyVoz, moverEtapaPorLlamada }

@@ -103,6 +103,7 @@ const ETIQUETAS = {
   interes: 'Interés',
   presupuesto: 'Presupuesto',
   forma_pago: 'Forma de pago',
+  resultado_llamada: 'Resultado',
   horario_reunion: 'Reunión',
 }
 
@@ -156,7 +157,47 @@ function textoActividad(evento) {
   return { resultado: habla ? 'CONTESTO' : 'NO_CONTESTO', descripcion: lineas.join('\n') }
 }
 
+// ─── Etapa del Kanban según cómo terminó la llamada ───────────────
+// `resultado_llamada` lo clasifica ElevenLabs (data collection). Si no viene:
+// habló → interesado; no habló / falló → sin_respuesta.
+const RESULTADOS = ['reunion_agendada', 'rellamar', 'interesado', 'no_interesado', 'no_contactar', 'sin_respuesta']
+
+function resultadoLlamada(evento) {
+  if (evento?.type === 'call_initiation_failure') return 'sin_respuesta'
+  const r = String(datosRecolectados(evento).resultado_llamada || '').toLowerCase().trim()
+  if (RESULTADOS.includes(r)) return r
+  return contesto(evento) ? 'interesado' : 'sin_respuesta'
+}
+
+// Solo se mueven leads que nadie está trabajando todavía (NUEVO, REACTIVADO,
+// NO_CONTESTA). Un PERDIDO solo revive si mostró interés. Lo que ya está más
+// avanzado (contacto, visita, negociación…) no se toca.
+const TEMPRANAS = ['NUEVO', 'REACTIVADO', 'NO_CONTESTA']
+
+function etapaTrasLlamada(etapa, resultado) {
+  const temprana = TEMPRANAS.includes(etapa)
+  switch (resultado) {
+    case 'sin_respuesta':
+      return ['NUEVO', 'REACTIVADO'].includes(etapa) ? { etapa: 'NO_CONTESTA' } : null
+    case 'interesado':
+    case 'rellamar':
+      return (temprana || etapa === 'PERDIDO') ? { etapa: 'CONTACTO_INICIAL' } : null
+    case 'no_interesado':
+      return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' } : null
+    case 'no_contactar':
+      return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Pidió no ser contactado' } : null
+    default: // reunion_agendada: la etapa ya la movió /voz/agendar
+      return null
+  }
+}
+
+const ETIQUETA_RESULTADO = {
+  reunion_agendada: 'agendó reunión', rellamar: 'pidió que lo llamen otro día', interesado: 'conversó / interesado',
+  no_interesado: 'no le interesa', no_contactar: 'pidió no ser contactado', sin_respuesta: 'no contestó',
+}
+
 module.exports = {
+  resultadoLlamada, etapaTrasLlamada, ETIQUETA_RESULTADO,
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, contesto, textoActividad,
 }

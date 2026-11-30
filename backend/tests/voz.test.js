@@ -3,7 +3,7 @@ const assert = require('node:assert')
 const crypto = require('crypto')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
-  variablesInicio, datosRecolectados, textoActividad,
+  variablesInicio, datosRecolectados, textoActividad, resultadoLlamada, etapaTrasLlamada,
 } = require('../src/lib/voz')
 
 // Agente de voz Lucía (ElevenLabs) — /api/public/voz/*
@@ -98,4 +98,23 @@ test('textoActividad: llamada no contestada', () => {
   const r = textoActividad({ type: 'call_initiation_failure', data: { conversation_id: 'c9', failure_reason: 'no-answer' } })
   assert.strictEqual(r.resultado, 'NO_CONTESTO')
   assert.match(r.descripcion, /no contestó/)
+})
+
+// ─── Etapa tras la llamada ────────────────────────────────────────
+test('resultadoLlamada: usa data collection y si no, si habló', () => {
+  assert.strictEqual(resultadoLlamada({ type: 'call_initiation_failure', data: {} }), 'sin_respuesta')
+  assert.strictEqual(resultadoLlamada(transcripcion), 'interesado')
+  const conDato = { ...transcripcion, data: { ...transcripcion.data, analysis: { data_collection_results: { resultado_llamada: { value: 'no_interesado' } } } } }
+  assert.strictEqual(resultadoLlamada(conDato), 'no_interesado')
+})
+
+test('etapaTrasLlamada: solo mueve etapas tempranas', () => {
+  assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'sin_respuesta'), { etapa: 'NO_CONTESTA' })
+  assert.strictEqual(etapaTrasLlamada('NO_CONTESTA', 'sin_respuesta'), null)
+  assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'rellamar'), { etapa: 'CONTACTO_INICIAL' })
+  assert.deepStrictEqual(etapaTrasLlamada('PERDIDO', 'interesado'), { etapa: 'CONTACTO_INICIAL' })
+  assert.strictEqual(etapaTrasLlamada('PERDIDO', 'sin_respuesta'), null)
+  assert.strictEqual(etapaTrasLlamada('NEGOCIACION', 'no_interesado'), null)
+  assert.strictEqual(etapaTrasLlamada('VISITA_AGENDADA', 'reunion_agendada'), null)
+  assert.deepStrictEqual(etapaTrasLlamada('REACTIVADO', 'no_interesado'), { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' })
 })
