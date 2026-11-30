@@ -612,7 +612,7 @@ const disponibilidad = async (req, res) => {
     const ids = [...new Set(grupos.map(g => g.edificioId))]
     const edifs = await prisma.edificio.findMany({
       where: { id: { in: ids } },
-      select: { id: true, nombre: true, comuna: true },
+      select: { id: true, nombre: true, comuna: true, direccion: true },
     })
     const edifById = Object.fromEntries(edifs.map(e => [e.id, e]))
 
@@ -629,7 +629,7 @@ const disponibilidad = async (req, res) => {
     for (const g of grupos) {
       const e = edifById[g.edificioId]
       if (!e) continue
-      if (!porEdificio[e.id]) porEdificio[e.id] = { edificio: e.nombre, comuna: e.comuna, unidades: [] }
+      if (!porEdificio[e.id]) porEdificio[e.id] = { edificio: e.nombre, comuna: e.comuna, direccion: e.direccion, unidades: [] }
       porEdificio[e.id].unidades.push({
         tipo: g.tipo,
         disponibles: g._count._all,

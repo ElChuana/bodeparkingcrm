@@ -436,7 +436,7 @@
   - `/voz/inicio` también devuelve `nombre_completo` (para que el agente no vuelva a preguntarlo)
   - La key del agente se configura con `VOZ_API_KEY_NOMBRE` (en prod: `Evenlabs`). Si el nombre no calza, `/voz/inicio` responde 403 y **la llamada no parte** (ElevenLabs exige `primer_mensaje`)
   - Los rangos de precio salen de `GET /disponibilidad` — no se duplicaron
-- `GET /disponibilidad` además devuelve `valorUF` y `precioCLP` {min,max} (UF vigente de `uf_diaria`, redondeado a $10.000) por tipo y por edificio
+- `GET /disponibilidad` además devuelve `direccion` del edificio, `valorUF` y `precioCLP` {min,max} (UF vigente de `uf_diaria`, redondeado a $10.000) por tipo y por edificio
 - Deduplicación: por email/teléfono + similitud nombre (Levenshtein ≥ 0.6). El **teléfono se compara normalizado** (solo dígitos, últimos 9) vía `regexp_replace` en Postgres: el proveedor manda el mismo número como "9 7641 7336" y "+56976417336"
 - `lib/webinar.js` — funciones puras del webhook (nombre "Apellido, Nombre", teléfono, parseo de fecha independiente de la TZ del proceso, enlace, tipo de visita, enrutado por `estado`, etapas). Testeadas sin BD en `tests/webinar.test.js`
 - Auto-asigna a JEFE_VENTAS si no se especifica vendedor
