@@ -121,6 +121,50 @@ async function autollamarLead(leadId) {
   }
 }
 
+// ─── Llamada manual (botón "Llamar con Marcela" en la ficha del lead) ───
+// Sin filtro de etapa ni de horario (lo decide quien aprieta el botón), pero
+// con celular chileno válido y sin repetir si ya se llamó en los últimos 5 min.
+const MARCA_MANUAL = '[Marcela-manual]'
+
+async function llamarManual(leadId, usuario) {
+  if (!(process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_AGENT_ID && process.env.ELEVENLABS_PHONE_NUMBER_ID)) {
+    return { ok: false, status: 503, error: 'Marcela no está configurada en el servidor.' }
+  }
+  const lead = await prisma.lead.findUnique({ where: { id: leadId }, include: { contacto: true } })
+  if (!lead) return { ok: false, status: 404, error: 'Lead no encontrado.' }
+  const numero = aE164Chile(lead.contacto.telefono)
+  if (!numero) return { ok: false, status: 400, error: 'El lead no tiene un celular chileno válido.' }
+
+  const reciente = await prisma.interaccion.findFirst({
+    where: { leadId, descripcion: { contains: MARCA_MANUAL }, fecha: { gte: new Date(Date.now() - 5 * 60_000) } },
+    select: { id: true },
+  })
+  if (reciente || enCurso.has(leadId)) return { ok: false, status: 409, error: 'Marcela ya llamó a este lead hace menos de 5 minutos.' }
+
+  enCurso.add(leadId)
+  try {
+    const quien = usuario?.nombre || 'Gerencia'
+    const nota = await prisma.interaccion.create({
+      data: { leadId, usuarioId: usuario?.id || null, tipo: 'NOTA', descripcion: `📞 ${quien} pidió a Marcela (IA) llamar al ${numero}… ${MARCA_MANUAL}` },
+    })
+    let res
+    try { res = await iniciarLlamada(numero) } catch (err) { res = { ok: false, mensaje: err.message } }
+    await prisma.interaccion.update({
+      where: { id: nota.id },
+      data: {
+        descripcion: res.ok
+          ? `📞 ${quien} pidió a Marcela (IA) llamar al ${numero}. El resultado queda en la actividad de la llamada. ${MARCA_MANUAL}`
+          : `⚠️ Marcela (IA) no pudo llamar al ${numero}: ${res.mensaje}. ${MARCA_MANUAL}`,
+      },
+    })
+    return res.ok
+      ? { ok: true, numero, conversationId: res.conversationId }
+      : { ok: false, status: 502, error: `No se pudo iniciar la llamada: ${res.mensaje}` }
+  } finally {
+    enCurso.delete(leadId)
+  }
+}
+
 // Para usar justo después de crear un lead: no bloquea la respuesta HTTP
 function autollamarEnSegundoPlano(leadId) {
   setImmediate(() => autollamarLead(leadId).then(r => console.log('[Autollamada]', leadId, r)))
@@ -148,5 +192,5 @@ async function leadsPendientes(limite = 3) {
 
 module.exports = {
   MARCA, HORARIO, horaChile, dentroDeHorario, aE164Chile, motivoNoLlamar,
-  autollamarLead, autollamarEnSegundoPlano, leadsPendientes,
+  autollamarLead, autollamarEnSegundoPlano, leadsPendientes, llamarManual,
 }

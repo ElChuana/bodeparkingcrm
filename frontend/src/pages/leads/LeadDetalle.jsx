@@ -13,7 +13,7 @@ import ModalPerdido from '../../components/ModalPerdido'
 import BotonFavorito from '../../components/BotonFavorito'
 import {
   Card, Button, Tag, Modal, Form, Input, Select, Typography,
-  Space, Spin, Row, Col, Descriptions, App, DatePicker, Alert, Tabs, Avatar, Mentions, Tooltip, Popover
+  Space, Spin, Row, Col, Descriptions, App, DatePicker, Alert, Tabs, Avatar, Mentions, Tooltip, Popover, Popconfirm
 } from 'antd'
 import {
   PhoneOutlined, MailOutlined, MessageOutlined, CalendarOutlined,
@@ -162,7 +162,61 @@ function ModalInteraccion({ open, onClose, leadId }) {
 }
 
 // ─── Acciones rápidas: WhatsApp + Llamada ─────────────────────────
+// Horario de llamadas de Marcela (igual que backend/src/lib/autollamada.js)
+function enHorarioMarcela() {
+  const ahora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Santiago' }))
+  const d = ahora.getDay(), m = ahora.getHours() * 60 + ahora.getMinutes()
+  if (d >= 1 && d <= 5) return m >= 540 && m < 1200
+  if (d === 6) return m >= 600 && m < 840
+  return false
+}
+
+// Botón "Llamar con Marcela" (agente de voz) — por ahora solo GERENTE
+function BotonMarcela({ lead }) {
+  const qc = useQueryClient()
+  const { message } = App.useApp()
+  const tel = lead.contacto?.telefono
+  const llamar = useMutation({
+    mutationFn: () => api.post(`/voz/llamar/${lead.id}`),
+    onSuccess: (r) => {
+      message.success(`Marcela está llamando a ${r.data.numero}. El resultado quedará en las actividades.`)
+      qc.invalidateQueries({ queryKey: ['lead', lead.id] })
+    },
+    onError: err => message.error(err.response?.data?.error || 'No se pudo iniciar la llamada'),
+  })
+  const fuera = !enHorarioMarcela()
+  return (
+    <Popconfirm
+      title="¿Llamar con Marcela?"
+      description={<div style={{ maxWidth: 260 }}>
+        Marcela (IA) llamará ahora a {lead.contacto?.nombre} al {tel || 'teléfono del lead'}.
+        {fuera && <div style={{ color: '#d97706', marginTop: 6 }}>⚠️ Estás fuera del horario de llamadas (L-V 9–20, sáb 10–14).</div>}
+      </div>}
+      okText="Llamar"
+      cancelText="Cancelar"
+      onConfirm={() => llamar.mutate()}
+      disabled={!tel}
+    >
+      <Tooltip title={tel ? 'Llamar con Marcela (IA)' : 'El lead no tiene teléfono'}>
+        <Button
+          shape="circle"
+          size="large"
+          disabled={!tel}
+          loading={llamar.isPending}
+          icon={<RobotOutlined style={{ fontSize: 22 }} />}
+          style={{
+            width: 48, height: 48,
+            background: tel ? '#7c3aed' : undefined, borderColor: tel ? '#7c3aed' : undefined, color: tel ? '#fff' : undefined,
+            boxShadow: tel ? '0 4px 12px -2px #7c3aed88' : undefined
+          }}
+        />
+      </Tooltip>
+    </Popconfirm>
+  )
+}
+
 function AccionesRapidas({ lead }) {
+  const { usuario } = useAuth()
   const qc = useQueryClient()
   const { message } = App.useApp()
   const [popLlamada, setPopLlamada] = useState(false)
@@ -261,6 +315,7 @@ function AccionesRapidas({ lead }) {
           />
         </Tooltip>
       </Popover>
+      {usuario?.rol === 'GERENTE' && <BotonMarcela lead={lead} />}
     </Space>
   )
 }
