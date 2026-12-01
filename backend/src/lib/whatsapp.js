@@ -65,14 +65,16 @@ function cuerpoPlantilla({ contacto, lead }) {
  * @param {string} motivo  texto para la nota ("entró fuera de horario", "no contestó la llamada 1")
  * @param {Date}   desde   inicio de la entrada actual del lead (no repetir dentro de ella)
  */
-async function enviarPrimerContacto(leadId, motivo, desde = new Date(Date.now() - 5 * 24 * 3600_000)) {
+const ETAPAS_WA = ['NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'CONTACTO_INICIAL']
+
+async function enviarPrimerContacto(leadId, motivo, desde = new Date(Date.now() - 5 * 24 * 3600_000), etapas = ETAPAS_WA) {
   if (!activo()) return 'whatsapp desactivado'
   try {
     const ya = await prisma.interaccion.findFirst({ where: { leadId, descripcion: { contains: MARCA_WA }, fecha: { gte: desde } }, select: { id: true } })
     if (ya) return 'whatsapp ya enviado'
     const lead = await prisma.lead.findUnique({ where: { id: leadId }, include: { contacto: true, unidadInteres: { select: { tipo: true } } } })
     // Solo al inicio del ciclo: un lead más avanzado ya lo está trabajando un vendedor
-    if (!lead || !['NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'CONTACTO_INICIAL'].includes(lead.etapa)) return 'no corresponde'
+    if (!lead || !etapas.includes(lead.etapa)) return 'no corresponde'
     const body = cuerpoPlantilla({ contacto: lead.contacto, lead })
     if (!body.whatsapp_user_id) return 'sin celular chileno'
 
