@@ -17,6 +17,7 @@ const prisma = require('./prisma')
 const { esTelefonoChileno, esNombreBasura } = require('./rrss')
 
 const MARCA = '[Marcela-auto]'
+const MARCA_MANUAL = '[Marcela-manual]'
 const TZ = 'America/Santiago'
 
 // ─── Horario de llamadas (hora de Chile) ──────────────────────────
@@ -181,11 +182,14 @@ async function reintentarNoContesta(limite = 3) {
   const ventana = new Date(Date.now() - 5 * 24 * 3600_000)
   const corte = new Date(process.env.VOZ_AUTOLLAMADA_DESDE || 0)
   const desde = ventana > corte ? ventana : corte
+  // Intentos = llamadas de Marcela (automáticas o con el botón) en la ventana
+  const INTENTO = { OR: [{ descripcion: { contains: MARCA } }, { descripcion: { contains: MARCA_MANUAL } }], fecha: { gte: desde } }
   const candidatos = await prisma.lead.findMany({
-    where: { etapa: 'NO_CONTESTA', interacciones: { some: { descripcion: { contains: MARCA }, fecha: { gte: desde } } } },
+    // Contacto inicial / Recontacto 2 = van en el ciclo de 3; No contesta = leads de antes del cambio
+    where: { etapa: { in: ['NO_CONTESTA', 'CONTACTO_INICIAL', 'RECONTACTO_2'] }, interacciones: { some: INTENTO } },
     select: {
-      id: true, contacto: { select: { telefono: true } },
-      interacciones: { where: { descripcion: { contains: MARCA }, fecha: { gte: desde } }, orderBy: { fecha: 'asc' }, select: { fecha: true } },
+      id: true, etapa: true, contacto: { select: { telefono: true } },
+      interacciones: { where: INTENTO, orderBy: { fecha: 'asc' }, select: { fecha: true } },
     },
     take: 50,
   })
@@ -197,6 +201,9 @@ async function reintentarNoContesta(limite = 3) {
     const primero = l.interacciones[0].fecha
     const ultimo = l.interacciones[intentos - 1].fecha
     const siguiente = intentos + 1
+    // Si alguien movió el lead a otra etapa del ciclo, se respeta (p.ej. Contacto inicial tras conversar)
+    const esperada = ['CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3'][intentos - 1]
+    if (l.etapa !== 'NO_CONTESTA' && l.etapa !== esperada) continue
     if (Date.now() - ultimo.getTime() < ESPERA_INTENTO[siguiente]) continue
     // ¿Conversó con Marcela o la gestionó un vendedor desde el primer intento?
     const [hablo, vendedor] = await Promise.all([
@@ -222,7 +229,6 @@ async function reintentarNoContesta(limite = 3) {
 // ─── Llamada manual (botón "Llamar con Marcela" en la ficha del lead) ───
 // Sin filtro de etapa ni de horario (lo decide quien aprieta el botón), pero
 // con celular chileno válido y sin repetir si ya se llamó en los últimos 5 min.
-const MARCA_MANUAL = '[Marcela-manual]'
 
 async function llamarManual(leadId, usuario) {
   if (!(process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_AGENT_ID && process.env.ELEVENLABS_PHONE_NUMBER_ID)) {

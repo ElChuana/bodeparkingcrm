@@ -265,9 +265,15 @@ const postLlamada = async (req, res) => {
     // Mover el lead en el Kanban según cómo terminó la llamada
     const resLlamada = clasif.categoria
     const leadActual = await prisma.lead.findUnique({ where: { id: encontrado.lead.id }, select: { id: true, etapa: true } })
-    const mov = etapaTrasLlamada(leadActual.etapa, resLlamada)
+    // N° de intento = llamadas de Marcela (automáticas o con el botón) de los últimos 5 días
+    const intento = await prisma.interaccion.count({
+      where: { leadId: leadActual.id, fecha: { gte: new Date(Date.now() - 5 * 24 * 3600_000) },
+        OR: [{ descripcion: { contains: '[Marcela-auto]' } }, { descripcion: { contains: '[Marcela-manual]' } }] },
+    })
+    const mov = etapaTrasLlamada(leadActual.etapa, resLlamada, intento || 1)
     if (mov && mov.etapa !== leadActual.etapa) {
-      await moverEtapaPorLlamada(leadActual, mov, ETIQUETA_RESULTADO[resLlamada])
+      await moverEtapaPorLlamada(leadActual, mov, resLlamada === 'sin_respuesta'
+        ? `${ETIQUETA_RESULTADO[resLlamada]} (intento ${Math.min(intento || 1, 3)}/3)` : ETIQUETA_RESULTADO[resLlamada])
     }
 
     // Tarea para el vendedor (o Felix): llamar al cliente que mostró interés

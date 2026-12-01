@@ -110,8 +110,8 @@ test('textoActividad: llamada no contestada', () => {
 
 // ─── Etapa tras la llamada ────────────────────────────────────────
 test('etapaTrasLlamada: solo mueve etapas tempranas', () => {
-  assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'sin_respuesta'), { etapa: 'NO_CONTESTA' })
-  assert.strictEqual(etapaTrasLlamada('NO_CONTESTA', 'sin_respuesta'), null)
+  assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'sin_respuesta', 1), { etapa: 'CONTACTO_INICIAL' })
+  assert.deepStrictEqual(etapaTrasLlamada('NO_CONTESTA', 'sin_respuesta', 1), { etapa: 'CONTACTO_INICIAL' })
   assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'rellamar'), { etapa: 'CONTACTO_INICIAL' })
   assert.deepStrictEqual(etapaTrasLlamada('PERDIDO', 'interesado'), { etapa: 'CONTACTO_INICIAL' })
   assert.strictEqual(etapaTrasLlamada('PERDIDO', 'sin_respuesta'), null)
@@ -145,4 +145,16 @@ test('proximoSeguimiento: en horario +1 h; tarde/fin de semana → día hábil 1
   assert.strictEqual(proximoSeguimiento(new Date('2026-12-05T14:00:00Z')).toISOString(), '2026-12-07T13:00:00.000Z')
   // lun 07:30 Chile → 09:00 (no antes del horario)
   assert.strictEqual(proximoSeguimiento(new Date('2026-11-30T10:30:00Z')).toISOString(), '2026-11-30T12:00:00.000Z')
+})
+
+test('etapaTrasLlamada: sin respuesta avanza Contacto inicial → Recontacto 2 → Recontacto 3', () => {
+  assert.deepStrictEqual(etapaTrasLlamada('CONTACTO_INICIAL', 'sin_respuesta', 2), { etapa: 'RECONTACTO_2' })
+  assert.deepStrictEqual(etapaTrasLlamada('RECONTACTO_2', 'sin_respuesta', 3), { etapa: 'RECONTACTO_3' })
+  assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'sin_respuesta', 3), { etapa: 'RECONTACTO_3' })
+  // nunca retrocede ni pasa de 3
+  assert.strictEqual(etapaTrasLlamada('RECONTACTO_3', 'sin_respuesta', 4), null)
+  assert.strictEqual(etapaTrasLlamada('RECONTACTO_2', 'sin_respuesta', 1), null)
+  assert.strictEqual(etapaTrasLlamada('COTIZACION_ENVIADA', 'sin_respuesta', 2), null)
+  // un recontacto que dice que no → Perdido
+  assert.deepStrictEqual(etapaTrasLlamada('RECONTACTO_2', 'no_interesado', 2), { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' })
 })

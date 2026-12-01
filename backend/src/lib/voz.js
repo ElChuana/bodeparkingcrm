@@ -175,21 +175,31 @@ function textoActividad(evento, clasif = null) {
 // NO_CONTESTA). Un PERDIDO solo revive si mostró interés. Lo que ya está más
 // avanzado (contacto, visita, negociación…) no se toca.
 const TEMPRANAS = ['NUEVO', 'REACTIVADO', 'NO_CONTESTA']
+// Etapa según el intento sin respuesta: 1 → Contacto inicial, 2 → Recontacto 2, 3 → Recontacto 3
+const ETAPA_POR_INTENTO = ['CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3']
+const CICLO = [...TEMPRANAS, ...ETAPA_POR_INTENTO] // etapas que Marcela puede mover
 
-function etapaTrasLlamada(etapa, resultado) {
+function etapaTrasLlamada(etapa, resultado, intento = 1) {
   const temprana = TEMPRANAS.includes(etapa)
+  const enCiclo = CICLO.includes(etapa)
   switch (resultado) {
-    case 'sin_respuesta':
-      return ['NUEVO', 'REACTIVADO'].includes(etapa) ? { etapa: 'NO_CONTESTA' } : null
+    case 'sin_respuesta': {
+      // Avanza según el intento; nunca retrocede (si ya está más adelante, no se mueve)
+      const n = Math.min(Math.max(1, intento), ETAPA_POR_INTENTO.length)
+      const destino = ETAPA_POR_INTENTO[n - 1]
+      if (temprana) return { etapa: destino }
+      const actual = ETAPA_POR_INTENTO.indexOf(etapa)
+      return actual >= 0 && actual < n - 1 ? { etapa: destino } : null
+    }
     case 'interesado':
     case 'rellamar':
       return (temprana || etapa === 'PERDIDO') ? { etapa: 'CONTACTO_INICIAL' } : null
     case 'no_interesado':
-      return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' } : null
+      return enCiclo ? { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' } : null
     case 'no_contactar':
-      return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Pidió no ser contactado' } : null
+      return enCiclo ? { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Pidió no ser contactado' } : null
     case 'numero_equivocado':
-      return temprana ? { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Número equivocado' } : null
+      return enCiclo ? { etapa: 'PERDIDO', motivoPerdidaCat: 'OTRO', nota: 'Número equivocado' } : null
     default: // reunion_agendada: la etapa ya la movió /voz/agendar
       return null
   }
@@ -234,7 +244,7 @@ const ETIQUETA_RESULTADO = {
 }
 
 module.exports = {
-  etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento,
+  etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento, ETAPA_POR_INTENTO,
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
   variablesInicio, datosRecolectados, contesto, textoActividad,
 }
