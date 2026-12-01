@@ -97,7 +97,10 @@ function variablesInicio({ contacto, lead, rol }) {
 
   let primer
   if (nombre && rol === 'saliente') {
-    primer = `¡Hola, ${nombre}! ${cap(PRESENTACION)} Te llamo por tu interés en invertir en ${interesTxt}. ¿Tienes un par de minutos?`
+    // Directo, sin "¿tienes un minuto?" (pedido de gerencia 1-dic-2026): pregunta de entrada concreta
+    primer = interes
+      ? `¡Hola, ${nombre}! ${cap(PRESENTACION)} Te llamo por tu consulta sobre ${interesTxt}. ¿En qué comuna te interesa invertir?`
+      : `¡Hola, ${nombre}! ${cap(PRESENTACION)} Te llamo por tu consulta sobre bodegas y estacionamientos. ¿Qué te interesa más, una bodega o un estacionamiento?`
   } else if (nombre) {
     primer = `¡Hola, ${nombre}! ${cap(PRESENTACION)} ¿En qué te puedo ayudar?`
   } else {
