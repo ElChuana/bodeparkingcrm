@@ -94,6 +94,44 @@ async function iniciarLlamada(numero) {
 
 const enCurso = new Set() // evita doble disparo dentro del mismo proceso
 
+// ─── Reintentos: hasta 3 llamadas automáticas por entrada del lead ──
+const MAX_INTENTOS = 3
+// Espera mínima desde el intento anterior: el 2º el mismo día (≥ 3 h), el 3º otro día (≥ 20 h)
+const ESPERA_INTENTO = { 2: 3 * 3600_000, 3: 20 * 3600_000 }
+
+// "dial failed with 480 Temporarily unavailable (SIP 480)" → texto entendible
+function motivoMarcado(mensaje) {
+  const m = String(mensaje || '')
+  if (/\b480\b/.test(m)) return 'teléfono apagado o sin señal'
+  if (/\b486\b/.test(m)) return 'ocupado o rechazó la llamada'
+  if (/\b603\b/.test(m)) return 'rechazó la llamada'
+  if (/\b(404|484|604)\b/.test(m)) return 'el número no existe'
+  if (/\b(408|487)\b/.test(m)) return 'sonó y no contestó'
+  return null // no es del teléfono del cliente: error real
+}
+
+// Nota-candado ANTES de marcar (así nunca se llama dos veces) y luego el resultado del disparo
+async function marcarConNota(leadId, numero, intento) {
+  const tag = `(intento ${intento}/${MAX_INTENTOS})`
+  const nota = await prisma.interaccion.create({
+    data: { leadId, tipo: 'NOTA', descripcion: `📞 Marcela (IA) llamando automáticamente al ${numero} ${tag}… ${MARCA}` },
+  })
+  let res
+  try { res = await iniciarLlamada(numero) } catch (err) { res = { ok: false, mensaje: err.message } }
+  const delCliente = !res.ok && motivoMarcado(res.mensaje)
+  await prisma.interaccion.update({
+    where: { id: nota.id },
+    data: {
+      descripcion: res.ok
+        ? `📞 Marcela (IA) llamó automáticamente al ${numero} ${tag}. El resultado queda en la actividad de la llamada. ${MARCA}`
+        : delCliente
+          ? `📞 Marcela (IA) llamó al ${numero} ${tag}: ${delCliente}. ${MARCA}`
+          : `⚠️ Marcela (IA) no pudo llamar al ${numero} ${tag}: ${res.mensaje}. ${MARCA}`,
+    },
+  })
+  return res
+}
+
 /**
  * Llama al lead si corresponde. Nunca lanza: los errores quedan en la nota.
  * @returns {Promise<string>} qué pasó (para logs)
@@ -120,27 +158,9 @@ async function autollamarLead(leadId) {
       desde = reac.fecha
     }
     const ya = await prisma.interaccion.findFirst({ where: { leadId, descripcion: { contains: MARCA }, fecha: { gte: desde } }, select: { id: true } })
-    if (ya) return 'ya llamado'
+    if (ya) return 'ya llamado'  // los intentos 2 y 3 los hace reintentarNoContesta()
 
-    const numero = aE164Chile(lead.contacto.telefono)
-    // Candado: la nota va ANTES de marcar, así un reintento nunca llama dos veces
-    const nota = await prisma.interaccion.create({
-      data: { leadId, tipo: 'NOTA', descripcion: `📞 Marcela (IA) llamando automáticamente al ${numero}… ${MARCA}` },
-    })
-    let res
-    try {
-      res = await iniciarLlamada(numero)
-    } catch (err) {
-      res = { ok: false, mensaje: err.message }
-    }
-    await prisma.interaccion.update({
-      where: { id: nota.id },
-      data: {
-        descripcion: res.ok
-          ? `📞 Marcela (IA) llamó automáticamente al ${numero}. El resultado queda en la actividad de la llamada. ${MARCA}`
-          : `⚠️ Marcela (IA) no pudo llamar al ${numero}: ${res.mensaje}. ${MARCA}`,
-      },
-    })
+    const res = await marcarConNota(leadId, aE164Chile(lead.contacto.telefono), 1)
     return res.ok ? `llamando (${res.conversationId})` : `falló: ${res.mensaje}`
   } catch (err) {
     console.error('[Autollamada]', leadId, err)
@@ -148,6 +168,55 @@ async function autollamarLead(leadId) {
   } finally {
     enCurso.delete(leadId)
   }
+}
+
+/**
+ * Intentos 2 y 3 para leads que Marcela llamó y no contestaron (etapa NO_CONTESTA).
+ * Se detiene si: ya hubo 3 intentos; el cliente conversó con Marcela; un
+ * vendedor registró actividad propia; o el lead cambió de etapa.
+ * @returns {Promise<string[]>} log de lo que hizo
+ */
+async function reintentarNoContesta(limite = 3) {
+  if (!activa() || !dentroDeHorario()) return []
+  const ventana = new Date(Date.now() - 5 * 24 * 3600_000)
+  const corte = new Date(process.env.VOZ_AUTOLLAMADA_DESDE || 0)
+  const desde = ventana > corte ? ventana : corte
+  const candidatos = await prisma.lead.findMany({
+    where: { etapa: 'NO_CONTESTA', interacciones: { some: { descripcion: { contains: MARCA }, fecha: { gte: desde } } } },
+    select: {
+      id: true, contacto: { select: { telefono: true } },
+      interacciones: { where: { descripcion: { contains: MARCA }, fecha: { gte: desde } }, orderBy: { fecha: 'asc' }, select: { fecha: true } },
+    },
+    take: 50,
+  })
+  const log = []
+  for (const l of candidatos) {
+    if (log.length >= limite) break
+    const intentos = l.interacciones.length
+    if (intentos >= MAX_INTENTOS) continue
+    const primero = l.interacciones[0].fecha
+    const ultimo = l.interacciones[intentos - 1].fecha
+    const siguiente = intentos + 1
+    if (Date.now() - ultimo.getTime() < ESPERA_INTENTO[siguiente]) continue
+    // ¿Conversó con Marcela o la gestionó un vendedor desde el primer intento?
+    const [hablo, vendedor] = await Promise.all([
+      prisma.actividad.findFirst({ where: { leadId: l.id, tipo: 'LLAMADA', resultado: 'CONTESTO', fecha: { gte: primero } }, select: { id: true } }),
+      prisma.actividad.findFirst({ where: { leadId: l.id, usuarioId: { not: null }, creadoEn: { gte: primero }, fecha: { lte: new Date() } }, select: { id: true } }),
+    ])
+    if (hablo || vendedor) continue
+    const numero = aE164Chile(l.contacto.telefono)
+    if (!numero || enCurso.has(l.id)) continue
+    enCurso.add(l.id)
+    try {
+      const res = await marcarConNota(l.id, numero, siguiente)
+      log.push(`${l.id}: intento ${siguiente} ${res.ok ? 'llamando' : res.mensaje}`)
+    } catch (err) {
+      log.push(`${l.id}: error ${err.message}`)
+    } finally {
+      enCurso.delete(l.id)
+    }
+  }
+  return log
 }
 
 // ─── Llamada manual (botón "Llamar con Marcela" en la ficha del lead) ───
@@ -192,7 +261,9 @@ async function llamarManual(leadId, usuario) {
       data: {
         descripcion: res.ok
           ? `📞 ${quien} pidió a Marcela (IA) llamar al ${numero}. El resultado queda en la actividad de la llamada. ${MARCA_MANUAL}`
-          : `⚠️ Marcela (IA) no pudo llamar al ${numero}: ${res.mensaje}. ${MARCA_MANUAL}`,
+          : motivoMarcado(res.mensaje)
+            ? `📞 Marcela (IA) llamó al ${numero}: ${motivoMarcado(res.mensaje)}. ${MARCA_MANUAL}`
+            : `⚠️ Marcela (IA) no pudo llamar al ${numero}: ${res.mensaje}. ${MARCA_MANUAL}`,
       },
     }).catch(e => console.error('[Llamada manual] nota', e))
   })().finally(() => enCurso.delete(leadId))
@@ -280,4 +351,5 @@ async function leadsPendientes(limite = 3) {
 module.exports = {
   MARCA, HORARIO, horaChile, dentroDeHorario, aE164Chile, motivoNoLlamar,
   autollamarLead, autollamarEnSegundoPlano, leadsPendientes, llamarManual, estadoLlamadaManual,
+  reintentarNoContesta, motivoMarcado, MAX_INTENTOS,
 }

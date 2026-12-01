@@ -37,3 +37,10 @@ test('motivoNoLlamar: solo NUEVO/REACTIVADO, celular y nombre real', () => {
   assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO' }, contacto: { ...contacto, nombre: 'aaaa' } }), /relleno/)
   assert.match(motivoNoLlamar({ lead: { etapa: 'NUEVO' }, contacto: { ...contacto, telefono: '22719959' } }), /celular/)
 })
+
+test('motivoMarcado: códigos SIP del teléfono del cliente → texto entendible', () => {
+  const { motivoMarcado } = require('../src/lib/autollamada')
+  assert.strictEqual(motivoMarcado('dial failed with 480 Temporarily unavailable (SIP 480)'), 'teléfono apagado o sin señal')
+  assert.strictEqual(motivoMarcado('dial failed with 486 Busy here (SIP 486)'), 'ocupado o rechazó la llamada')
+  assert.strictEqual(motivoMarcado('HTTP 401'), null)
+})

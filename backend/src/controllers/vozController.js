@@ -247,7 +247,10 @@ const postLlamada = async (req, res) => {
 
     // Categoría de la llamada: la decide el CRM (reglas + Groq), no ElevenLabs
     const clasif = await clasificarLlamada(evento)
-    const { resultado, descripcion } = textoActividad(evento, clasif)
+    const texto = textoActividad(evento, clasif)
+    const descripcion = texto.descripcion
+    // Si el CRM la clasificó "no contesta" (dijo "aló" y nada más), cuenta como no contestó
+    const resultado = clasif.categoria === 'sin_respuesta' ? 'NO_CONTESTO' : texto.resultado
     const inicioSeg = Number(evento.data?.metadata?.start_time_unix_secs)
     await prisma.actividad.create({
       data: {

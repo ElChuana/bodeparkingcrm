@@ -1,6 +1,6 @@
 // Llama a los leads NUEVOS que entraron fuera del horario de llamadas
 // (o cuya llamada inmediata no partió). Ver lib/autollamada.js.
-const { autollamarLead, leadsPendientes, dentroDeHorario } = require('../lib/autollamada')
+const { autollamarLead, leadsPendientes, dentroDeHorario, reintentarNoContesta } = require('../lib/autollamada')
 
 let corriendo = false
 
@@ -13,6 +13,8 @@ async function autollamadas() {
       console.log('[Autollamadas job]', id, await autollamarLead(id))
       await new Promise(r => setTimeout(r, 60_000))
     }
+    // Intentos 2 y 3 de los que no contestaron
+    for (const linea of await reintentarNoContesta(2)) console.log('[Autollamadas job] reintento', linea)
   } catch (err) {
     console.error('[Autollamadas job]', err)
   } finally {
