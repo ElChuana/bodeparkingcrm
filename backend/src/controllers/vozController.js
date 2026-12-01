@@ -85,7 +85,9 @@ const inicio = async (req, res) => {
 const agendar = async (req, res) => {
   const body = { ...(req.body || {}), estado: 'agenda' }
   try {
-    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono }))
+    // telefono = system__called_number (cliente en llamadas salientes); telefono_entrante =
+    // system__caller_id (cliente en llamadas entrantes y en WhatsApp)
+    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante }))
     if (encontrado?.contacto) {
       const c = encontrado.contacto
       body.nombre = `${c.nombre || ''} ${c.apellido || ''}`.trim() || body.nombre
@@ -95,6 +97,10 @@ const agendar = async (req, res) => {
   } catch (err) {
     console.error('[Voz agendar] búsqueda por teléfono:', err)
   }
+  // Cliente nuevo (no estaba en el CRM): usar el teléfono real, no el número propio ni el ID de WhatsApp
+  const cand = telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante })
+  if (!cand.some(c => String(body.telefono || '').replace(/\D/g, '').endsWith(c.norm))) body.telefono = cand[0]?.crudo || null
+  delete body.telefono_entrante
   req.body = body
   return webhookWebinar(req, res)
 }
@@ -107,7 +113,9 @@ const agendar = async (req, res) => {
 const rellamada = async (req, res) => {
   const body = req.body || {}
   try {
-    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono }))
+    // telefono = system__called_number (cliente en llamadas salientes); telefono_entrante =
+    // system__caller_id (cliente en llamadas entrantes y en WhatsApp)
+    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante }))
     if (!encontrado?.lead) return res.status(404).json({ ok: false, error: 'No encontré el lead de este teléfono.' })
     const fechaHora = parsearFechaHoraCita({ inicio: body.inicio })
     if (!fechaHora) return res.status(400).json({ ok: false, error: 'inicio debe venir como AAAA-MM-DDTHH:MM (hora de Chile).' })
@@ -216,7 +224,7 @@ const postLlamada = async (req, res) => {
     // Idempotencia: ElevenLabs reenvía el mismo payload en los reintentos
     if (convId) {
       const ya = await prisma.actividad.findFirst({
-        where: { tipo: 'LLAMADA', descripcion: { contains: `[ElevenLabs ${convId}]` } },
+        where: { tipo: { in: ['LLAMADA', 'WHATSAPP'] }, descripcion: { contains: `[ElevenLabs ${convId}]` } },
         select: { id: true, leadId: true },
       })
       if (ya) return res.json({ ok: true, duplicado: true, leadId: ya.leadId })
@@ -255,7 +263,7 @@ const postLlamada = async (req, res) => {
     await prisma.actividad.create({
       data: {
         leadId: encontrado.lead.id,
-        tipo: 'LLAMADA',
+        tipo: texto.tipo || 'LLAMADA', // WHATSAPP si fue chat
         descripcion,
         resultado,
         fecha: Number.isFinite(inicioSeg) && inicioSeg > 0 ? new Date(inicioSeg * 1000) : new Date(),

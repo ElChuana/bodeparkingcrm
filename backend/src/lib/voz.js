@@ -37,11 +37,33 @@ function verificarFirmaElevenLabs({ secreto, header, cuerpo, ahora = Math.floor(
 // `caller_id`. El webhook de inicio no dice la dirección, así que se prueban
 // los dos (el del cliente es el que existe en contactos). Devuelve los
 // candidatos normalizados (últimos 9 dígitos), sin repetir.
+// Números propios de BodeParking (Zadarma / WhatsApp): nunca son "el cliente"
+const NUMEROS_PROPIOS = (process.env.VOZ_NUMEROS_PROPIOS || '56233857509').split(',').map(s => s.replace(/\D/g, '').slice(-9))
+
+// ¿Parece un teléfono? En WhatsApp `called_number` es el phone_number_id de Meta
+// (16 dígitos) y el cliente puede venir como BSUID ("US.1349…"): eso no es un teléfono.
+function pareceTelefono(tel) {
+  const s = String(tel || '').trim()
+  if (!s || /[a-z]/i.test(s)) return false
+  const d = s.replace(/\D/g, '')
+  return d.length >= 8 && d.length <= 12
+}
+
+// "56912345678" (WhatsApp, sin +) / "+56 9 1234 5678" → "+56912345678"
+function formatoTelefono(tel) {
+  const d = String(tel || '').replace(/\D/g, '')
+  if (/^569\d{8}$/.test(d)) return '+' + d
+  if (/^9\d{8}$/.test(d)) return '+56' + d
+  return String(tel)
+}
+
 function telefonosCandidatos({ caller_id, called_number } = {}) {
   const out = []
   for (const [rol, tel] of [['saliente', called_number], ['entrante', caller_id]]) {
+    if (!pareceTelefono(tel)) continue
     const norm = normalizarTelefono(tel)
-    if (norm && !out.some(c => c.norm === norm)) out.push({ rol, norm, crudo: String(tel) })
+    if (!norm || NUMEROS_PROPIOS.includes(norm)) continue
+    if (!out.some(c => c.norm === norm)) out.push({ rol, norm, crudo: formatoTelefono(tel) })
   }
   return out
 }
@@ -135,6 +157,14 @@ function duracionTexto(seg) {
 const MOTIVOS_FALLA = { busy: 'ocupado', 'no-answer': 'no contestó', unknown: 'no se pudo conectar' }
 
 // Texto de la actividad LLAMADA que queda en el timeline del lead
+// ¿La conversación fue por WhatsApp (chat) y no una llamada?
+function esWhatsApp(evento) {
+  const data = evento?.data || {}
+  const dv = data.conversation_initiation_client_data?.dynamic_variables || {}
+  return !!data.metadata?.whatsapp || /whatsapp/i.test(String(data.metadata?.conversation_initiation_source || '')) ||
+    /whatsapp/i.test(String(dv.system__channel || ''))
+}
+
 // `clasif` = { categoria, motivo } de lib/clasificarLlamada.js (la hace el CRM)
 function textoActividad(evento, clasif = null) {
   const tipo = evento?.type
@@ -148,6 +178,9 @@ function textoActividad(evento, clasif = null) {
 
   const habla = contesto(evento)
   const dur = duracionTexto(data.metadata?.call_duration_secs)
+  if (!habla && esWhatsApp(evento)) {
+    return { resultado: 'NO_CONTESTO', tipo: 'WHATSAPP', descripcion: `💬 Marcela (IA) escribió por WhatsApp y no hubo respuesta. ${marca}` }
+  }
   // Contestó el teléfono pero no dijo nada (colgó en el saludo o buzón de voz):
   // en el Kanban cuenta como "no contesta", pero la actividad lo distingue.
   if (!habla) {
@@ -155,7 +188,9 @@ function textoActividad(evento, clasif = null) {
   }
   const lineas = []
   const cat = clasif?.categoria ? ` · ${etiquetaCategoria(clasif.categoria)}` : ''
-  lineas.push(`🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}${cat}`)
+  lineas.push(esWhatsApp(evento)
+    ? `💬 Chat de WhatsApp con Marcela (IA)${cat}`
+    : `🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}${cat}`)
   if (clasif?.categoria) lineas.push(`Categoría: ${etiquetaCategoria(clasif.categoria)}${clasif.motivo ? ` — ${clasif.motivo}` : ''}`)
   const resumen = data.analysis?.transcript_summary?.trim()
   if (resumen) lineas.push(`Resumen: ${resumen}`)
@@ -165,7 +200,7 @@ function textoActividad(evento, clasif = null) {
     .map(([k, v]) => `${ETIQUETAS[k] || k}: ${v}`)
   if (extra.length) lineas.push(extra.join(' · '))
   lineas.push(marca)
-  return { resultado: habla ? 'CONTESTO' : 'NO_CONTESTO', descripcion: lineas.join('\n') }
+  return { resultado: habla ? 'CONTESTO' : 'NO_CONTESTO', tipo: esWhatsApp(evento) ? 'WHATSAPP' : 'LLAMADA', descripcion: lineas.join('\n') }
 }
 
 // ─── Etapa del Kanban según cómo terminó la llamada ───────────────
@@ -250,6 +285,6 @@ const ETIQUETA_RESULTADO = {
 
 module.exports = {
   etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento, ETAPA_POR_INTENTO,
-  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
+  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento, pareceTelefono, formatoTelefono, esWhatsApp,
   variablesInicio, datosRecolectados, contesto, textoActividad,
 }

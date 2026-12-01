@@ -45,7 +45,7 @@ const dashboard = async (req, res) => {
 
     const [acts, citas, autos] = await Promise.all([
       prisma.actividad.findMany({
-        where: { tipo: 'LLAMADA', descripcion: { contains: '[ElevenLabs ' }, fecha: enRango },
+        where: { tipo: { in: ['LLAMADA', 'WHATSAPP'] }, descripcion: { contains: '[ElevenLabs ' }, fecha: enRango },
         orderBy: { fecha: 'desc' },
         include: { lead: leadSel },
       }),

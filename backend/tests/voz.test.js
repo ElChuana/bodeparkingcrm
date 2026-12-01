@@ -158,3 +158,14 @@ test('etapaTrasLlamada: sin respuesta avanza Contacto inicial → Recontacto 2 �
   // un recontacto que dice que no → Perdido
   assert.deepStrictEqual(etapaTrasLlamada('RECONTACTO_2', 'no_interesado', 2), { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' })
 })
+
+// ─── WhatsApp ─────────────────────────────────────────────────────
+test('telefonosCandidatos: WhatsApp entrante (ID de Meta y número propio se ignoran)', () => {
+  // called_number = phone_number_id de Meta; caller_id = cliente sin "+"
+  const c = telefonosCandidatos({ called_number: '1442564638949026', caller_id: '56976417336' })
+  assert.deepStrictEqual(c.map(x => [x.rol, x.norm, x.crudo]), [['entrante', '976417336', '+56976417336']])
+  // llamada entrante por Zadarma: nuestro fijo no es el cliente
+  assert.deepStrictEqual(telefonosCandidatos({ called_number: '+56233857509', caller_id: '+56976417336' }).map(x => x.norm), ['976417336'])
+  // BSUID de WhatsApp no es teléfono
+  assert.deepStrictEqual(telefonosCandidatos({ caller_id: 'US.13491208655302741918' }), [])
+})

@@ -207,7 +207,7 @@ async function reintentarNoContesta(limite = 3) {
     if (Date.now() - ultimo.getTime() < ESPERA_INTENTO[siguiente]) continue
     // ¿Conversó con Marcela o la gestionó un vendedor desde el primer intento?
     const [hablo, vendedor] = await Promise.all([
-      prisma.actividad.findFirst({ where: { leadId: l.id, tipo: 'LLAMADA', resultado: 'CONTESTO', fecha: { gte: primero } }, select: { id: true } }),
+      prisma.actividad.findFirst({ where: { leadId: l.id, tipo: { in: ['LLAMADA', 'WHATSAPP'] }, resultado: 'CONTESTO', fecha: { gte: primero } }, select: { id: true } }), // respondió por llamada o WhatsApp
       prisma.actividad.findFirst({ where: { leadId: l.id, usuarioId: { not: null }, creadoEn: { gte: primero }, fecha: { lte: new Date() } }, select: { id: true } }),
     ])
     if (hablo || vendedor) continue
