@@ -23,14 +23,19 @@ async function candidatosCapi({ desde, leadId = null } = {}) {
   const catInteres = Prisma.join(capi.CATEGORIAS_LLAMADA_INTERES)
   const reCategoria = `Categoría: \\S+ (${capi.ETIQUETAS_LLAMADA_INTERES.join('|')})\\M`
   const filtroLead = leadId ? Prisma.sql`AND l.id = ${Number(leadId)}` : Prisma.empty
-  // Solo cotizaciones enviadas (≠ BORRADOR): un borrador no es señal de nada. La etapa COTIZACION_ENVIADA cuenta aparte.
+  // Cotizó = cotización enviada (≠ BORRADOR) o correo "Cotización…" mandado desde el CRM (capi.esEmailCotizacion). La etapa COTIZACION_ENVIADA cuenta aparte.
   const estadosCot = Prisma.join(capi.ESTADOS_COTIZACION_ENVIADA)
   const filas = await prisma.$queryRaw`
     WITH etapas AS (
       SELECT "leadId", fecha, (regexp_match(descripcion, '^Etapa cambiada:\\s*[A-Z_0-9]+\\s*→\\s*([A-Z_0-9]+)'))[1] AS etapa
       FROM interacciones WHERE descripcion LIKE 'Etapa cambiada:%'
     ),
-    cot AS (SELECT "leadId", MIN("creadoEn") AS fecha FROM cotizaciones WHERE estado::text IN (${estadosCot}) GROUP BY "leadId"),
+    cot AS (
+      SELECT "leadId", MIN(fecha) AS fecha FROM (
+        SELECT "leadId", "creadoEn" AS fecha FROM cotizaciones WHERE estado::text IN (${estadosCot})
+        UNION ALL SELECT "leadId", fecha FROM actividades WHERE tipo = 'EMAIL' AND descripcion ~* ${capi.RE_EMAIL_COTIZACION_SQL}
+      ) q GROUP BY "leadId"
+    ),
     vis AS (SELECT "leadId", MIN("fechaHora") AS fecha FROM visitas WHERE tipo = 'presencial' AND resultado = 'ASISTIO' GROUP BY "leadId"),
     ven AS (
       SELECT "leadId", MIN(COALESCE("fechaReserva", "creadoEn")) AS fecha, SUM("precioFinalUF") AS uf

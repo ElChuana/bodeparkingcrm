@@ -30,6 +30,19 @@ test('esCotizacionEnviada: un BORRADOR no cuenta como Cotizó ni como Interesado
   assert.deepStrictEqual(enumCot.filter(e => e !== 'BORRADOR').sort(), [...capi.ESTADOS_COTIZACION_ENVIADA].sort())
 })
 
+test('esEmailCotizacion: correo de cotización mandado desde el CRM cuenta como Cotizó', () => {
+  const ok = ['Email enviado: "Cotización B°43 – Proyecto Pedro León Gallo 1050, Temuco" → a@b.cl',
+    'Email enviado: "BodeParking — Cotización para Erika" → e@b.cl (CC: x@y.cl)',
+    'Email enviado: "Cotizaciones bodegas 12 y 14" → a@b.cl']
+  for (const d of ok) assert.ok(capi.esEmailCotizacion({ tipo: 'EMAIL', descripcion: d }), d)
+  const no = ['Email recibido: "Re: Cotización Proyecto Vicuña Mackenna" de a@b.cl',
+    'Email enviado: "Oportunidad de inversión – Bodegas y Estacionamientos" → a@b.cl',
+    'Email enviado: "Hola" → cotizacion@b.cl']
+  for (const d of no) assert.ok(!capi.esEmailCotizacion({ tipo: 'EMAIL', descripcion: d }), d)
+  assert.ok(!capi.esEmailCotizacion({ tipo: 'WHATSAPP', descripcion: ok[0] }))
+  assert.ok(!capi.esEmailCotizacion(null))
+})
+
 test('etapaDeNota y etapas de interés', () => {
   assert.strictEqual(capi.etapaDeNota('Etapa cambiada: NUEVO → COTIZACION_ENVIADA'), 'COTIZACION_ENVIADA')
   assert.strictEqual(capi.etapaDeNota('Etapa cambiada: NO_CONTESTA → PERDIDO. Motivo: OTRO — x'), 'PERDIDO')

@@ -75,6 +75,13 @@ const esEtapaInteres = (etapa) => ETAPAS_INTERES.includes(etapa)
 const ESTADOS_COTIZACION_ENVIADA = ['ENVIADA', 'ACEPTADA', 'RECHAZADA']
 const esCotizacionEnviada = (estado) => ESTADOS_COTIZACION_ENVIADA.includes(estado)
 
+// Correo con la cotización mandado desde el CRM (routes/email.js registra `Email enviado: "<asunto>" → <para>`). En la práctica
+// los vendedores mandan la cotización así y no cambian el estado de la cotización, por eso cuenta como Cotizó.
+// Mismo patrón en JS y en Postgres (~*): asunto que contiene "Cotizaci" (Cotización / Cotizaciones / "BodeParking — Cotización para X").
+const RE_EMAIL_COTIZACION_SQL = '^Email enviado: "[^"]*Cotizaci'
+const RE_EMAIL_COTIZACION = new RegExp(RE_EMAIL_COTIZACION_SQL, 'i')
+const esEmailCotizacion = (a) => !!a && a.tipo === 'EMAIL' && RE_EMAIL_COTIZACION.test(a.descripcion || '')
+
 // Llamadas de Marcela (IA) que cuentan como interés aunque la etapa no cambie. Misma regla que el SQL de jobs/rrssCapi.js.
 // Con campo estructurado (actividades.categoria): interesado | reunion_agendada y fuente reglas | ia (NUNCA 'respaldo',
 // que es "Groq falló → interesado por defecto"). Llamadas antiguas sin campo: regex sobre "Categoría: 👍 Interesado" en la descripción.
@@ -141,6 +148,6 @@ async function enviarEventos(eventos, { testEventCode = null } = {}) {
   }
 }
 
-module.exports = { VENTANA_DIAS, LOTE, ETAPAS_INTERES, ESTADOS_COTIZACION_ENVIADA, esCotizacionEnviada, EVENTOS, ORDEN_EVENTOS, CATEGORIAS_LLAMADA_INTERES, ETIQUETAS_LLAMADA_INTERES, esLlamadaInteres, configCapi, capiDisponible,
+module.exports = { VENTANA_DIAS, LOTE, ETAPAS_INTERES, ESTADOS_COTIZACION_ENVIADA, esCotizacionEnviada, RE_EMAIL_COTIZACION_SQL, esEmailCotizacion, EVENTOS, ORDEN_EVENTOS, CATEGORIAS_LLAMADA_INTERES, ETIQUETAS_LLAMADA_INTERES, esLlamadaInteres, configCapi, capiDisponible,
   normalizarEmail, normalizarTelefono, hashEmail, hashTelefono, etapaDeNota, esEtapaInteres, eventId, enVentana,
   armarEvento, serializarEventos, enviarEventos }
