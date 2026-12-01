@@ -104,6 +104,8 @@ const enCurso = new Set() // evita doble disparo dentro del mismo proceso
 const MAX_INTENTOS = 3
 // Espera mínima desde el intento anterior: el 2º el mismo día (≥ 3 h), el 3º otro día (≥ 20 h)
 const ESPERA_INTENTO = { 2: 3 * 3600_000, 3: 20 * 3600_000 }
+// Tras el WhatsApp de primer contacto se espera 3 h antes de volver a llamar
+const ESPERA_TRAS_WHATSAPP = 3 * 3600_000
 
 // "dial failed with 480 Temporarily unavailable (SIP 480)" → texto entendible
 function motivoMarcado(mensaje) {
@@ -217,6 +219,13 @@ async function reintentarNoContesta(limite = 3) {
     const esperada = ['CONTACTO_INICIAL', 'RECONTACTO_2'][intentos - 1]
     if (l.etapa !== 'NO_CONTESTA' && l.etapa !== esperada) continue
     if (Date.now() - ultimo.getTime() < ESPERA_INTENTO[siguiente]) continue
+    // Si se le mandó WhatsApp hace menos de 3 h, se espera: puede estar chateando
+    // (el chat recién llega al CRM 15 min después de que termina)
+    const waReciente = await prisma.interaccion.findFirst({
+      where: { leadId: l.id, descripcion: { contains: '[Marcela-wa]' }, fecha: { gte: new Date(Date.now() - ESPERA_TRAS_WHATSAPP) } },
+      select: { id: true },
+    })
+    if (waReciente) continue
     // ¿Conversó con Marcela o la gestionó un vendedor desde el primer intento?
     const [hablo, vendedor] = await Promise.all([
       prisma.actividad.findFirst({ where: { leadId: l.id, tipo: { in: ['LLAMADA', 'WHATSAPP'] }, resultado: 'CONTESTO', fecha: { gte: primero } }, select: { id: true } }), // respondió por llamada o WhatsApp
