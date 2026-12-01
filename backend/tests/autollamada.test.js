@@ -9,12 +9,13 @@ test('horaChile: convierte UTC a hora de Chile', () => {
   assert.deepStrictEqual(horaChile(new Date('2026-12-01T13:30:00Z')), { dia: 2, minutos: 10 * 60 + 30 })
 })
 
-test('dentroDeHorario: L-V 9-20, sábado 10-14, domingo no', () => {
+test('dentroDeHorario: L-V 9-20, sábado 10-19, domingo no', () => {
   assert.strictEqual(dentroDeHorario(new Date('2026-12-01T12:00:00Z')), true)   // mar 09:00
   assert.strictEqual(dentroDeHorario(new Date('2026-12-01T11:59:00Z')), false)  // mar 08:59
   assert.strictEqual(dentroDeHorario(new Date('2026-12-01T23:00:00Z')), false)  // mar 20:00
   assert.strictEqual(dentroDeHorario(new Date('2026-12-05T14:00:00Z')), true)   // sáb 11:00
-  assert.strictEqual(dentroDeHorario(new Date('2026-12-05T17:00:00Z')), false)  // sáb 14:00
+  assert.strictEqual(dentroDeHorario(new Date('2026-12-05T21:30:00Z')), true)   // sáb 18:30 (directo hasta 19)
+  assert.strictEqual(dentroDeHorario(new Date('2026-12-05T22:00:00Z')), false)  // sáb 19:00
   assert.strictEqual(dentroDeHorario(new Date('2026-11-29T10:31:00Z')), false)  // dom 07:31
 })
 
@@ -43,4 +44,12 @@ test('motivoMarcado: códigos SIP del teléfono del cliente → texto entendible
   assert.strictEqual(motivoMarcado('dial failed with 480 Temporarily unavailable (SIP 480)'), 'teléfono apagado o sin señal')
   assert.strictEqual(motivoMarcado('dial failed with 486 Busy here (SIP 486)'), 'ocupado o rechazó la llamada')
   assert.strictEqual(motivoMarcado('HTTP 401'), null)
+})
+
+test('dentroDeHorario recontacto: sábado solo 11-15', () => {
+  const { dentroDeHorario } = require('../src/lib/autollamada')
+  assert.strictEqual(dentroDeHorario(new Date('2026-12-05T13:30:00Z'), 'recontacto'), false) // sáb 10:30
+  assert.strictEqual(dentroDeHorario(new Date('2026-12-05T14:00:00Z'), 'recontacto'), true)  // sáb 11:00
+  assert.strictEqual(dentroDeHorario(new Date('2026-12-05T18:00:00Z'), 'recontacto'), false) // sáb 15:00
+  assert.strictEqual(dentroDeHorario(new Date('2026-12-01T22:00:00Z'), 'recontacto'), true)  // mar 19:00
 })

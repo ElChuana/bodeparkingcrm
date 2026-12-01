@@ -167,7 +167,7 @@ function enHorarioMarcela() {
   const ahora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Santiago' }))
   const d = ahora.getDay(), m = ahora.getHours() * 60 + ahora.getMinutes()
   if (d >= 1 && d <= 5) return m >= 540 && m < 1200
-  if (d === 6) return m >= 600 && m < 840
+  if (d === 6) return m >= 600 && m < 1140
   return false
 }
 
@@ -241,7 +241,7 @@ function BotonMarcela({ lead }) {
         title="¿Llamar con Marcela?"
         description={<div style={{ maxWidth: 260 }}>
           Marcela (IA) llamará ahora a {lead.contacto?.nombre} al {tel || 'teléfono del lead'}.
-          {fuera && <div style={{ color: '#d97706', marginTop: 6 }}>⚠️ Estás fuera del horario de llamadas (L-V 9–20, sáb 10–14).</div>}
+          {fuera && <div style={{ color: '#d97706', marginTop: 6 }}>⚠️ Estás fuera del horario de llamadas (L-V 9–20, sáb 10–19).</div>}
         </div>}
         okText="Llamar"
         cancelText="Cancelar"

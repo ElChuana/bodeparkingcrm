@@ -121,7 +121,7 @@ const dashboard = async (req, res) => {
       })),
       config: {
         autollamadaActiva: process.env.VOZ_AUTOLLAMADA === 'on',
-        horario: 'L-V 9:00–20:00 · sáb 10:00–14:00 (hora de Chile)',
+        horario: 'Llamada 1: L-V 9–20, sáb 10–19 · Recontactos: L-V 9–20, sáb 11–15 · WhatsApp: inmediato fuera de horario (hora de Chile)',
       },
     })
   } catch (err) {

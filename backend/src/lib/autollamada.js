@@ -22,11 +22,15 @@ const MARCA_MANUAL = '[Marcela-manual]'
 const TZ = 'America/Santiago'
 
 // ─── Horario de llamadas (hora de Chile) ──────────────────────────
-// Lunes a viernes 9:00–20:00 · sábado 10:00–14:00 · domingo no.
-const HORARIO = {
-  1: [9, 20], 2: [9, 20], 3: [9, 20], 4: [9, 20], 5: [9, 20],
-  6: [10, 14],
+// directo     = llamada 1 a un lead nuevo/reactivado: L-V 9–20 · sáb 10–19
+// recontacto  = llamadas 2 y 3:                     L-V 9–20 · sáb 11–15
+// Domingo no se llama. Fuera del horario directo, el lead recibe WhatsApp al instante.
+// (gerencia, 1-dic-2026)
+const HORARIOS = {
+  directo:    { 1: [9, 20], 2: [9, 20], 3: [9, 20], 4: [9, 20], 5: [9, 20], 6: [10, 19] },
+  recontacto: { 1: [9, 20], 2: [9, 20], 3: [9, 20], 4: [9, 20], 5: [9, 20], 6: [11, 15] },
 }
+const HORARIO = HORARIOS.directo
 
 function horaChile(fecha = new Date()) {
   const partes = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
@@ -36,9 +40,9 @@ function horaChile(fecha = new Date()) {
   return { dia, minutos: Number(partes.hour) * 60 + Number(partes.minute) }
 }
 
-function dentroDeHorario(fecha = new Date()) {
+function dentroDeHorario(fecha = new Date(), tipo = 'directo') {
   const { dia, minutos } = horaChile(fecha)
-  const v = HORARIO[dia]
+  const v = HORARIOS[tipo][dia]
   return !!v && minutos >= v[0] * 60 && minutos < v[1] * 60
 }
 
@@ -186,7 +190,7 @@ async function autollamarLead(leadId) {
  * @returns {Promise<string[]>} log de lo que hizo
  */
 async function reintentarNoContesta(limite = 3) {
-  if (!activa() || !dentroDeHorario()) return []
+  if (!activa() || !dentroDeHorario(new Date(), 'recontacto')) return []
   const ventana = new Date(Date.now() - 5 * 24 * 3600_000)
   const corte = new Date(process.env.VOZ_AUTOLLAMADA_DESDE || 0)
   const desde = ventana > corte ? ventana : corte
@@ -363,7 +367,7 @@ async function leadsPendientes(limite = 3) {
 }
 
 module.exports = {
-  MARCA, HORARIO, horaChile, dentroDeHorario, aE164Chile, motivoNoLlamar,
+  MARCA, HORARIO, HORARIOS, horaChile, dentroDeHorario, aE164Chile, motivoNoLlamar,
   autollamarLead, autollamarEnSegundoPlano, leadsPendientes, llamarManual, estadoLlamadaManual,
   reintentarNoContesta, motivoMarcado, MAX_INTENTOS,
 }

@@ -5,15 +5,19 @@ const { autollamarLead, leadsPendientes, dentroDeHorario, reintentarNoContesta }
 let corriendo = false
 
 async function autollamadas() {
-  if (process.env.VOZ_AUTOLLAMADA !== 'on' || !dentroDeHorario() || corriendo) return
+  const directo = dentroDeHorario(new Date(), 'directo')
+  const recontacto = dentroDeHorario(new Date(), 'recontacto')
+  if (process.env.VOZ_AUTOLLAMADA !== 'on' || (!directo && !recontacto) || corriendo) return
   corriendo = true
   try {
-    // Pocas por vuelta y espaciadas: el plan de ElevenLabs limita llamadas simultáneas
-    for (const { id } of await leadsPendientes(3)) {
-      console.log('[Autollamadas job]', id, await autollamarLead(id))
-      await new Promise(r => setTimeout(r, 60_000))
+    // Llamada 1 (horario directo). Pocas por vuelta y espaciadas: el plan de ElevenLabs limita llamadas simultáneas
+    if (directo) {
+      for (const { id } of await leadsPendientes(3)) {
+        console.log('[Autollamadas job]', id, await autollamarLead(id))
+        await new Promise(r => setTimeout(r, 60_000))
+      }
     }
-    // Intentos 2 y 3 de los que no contestaron
+    // Intentos 2 y 3 de los que no contestaron (horario de recontacto; lo valida reintentarNoContesta)
     for (const linea of await reintentarNoContesta(2)) console.log('[Autollamadas job] reintento', linea)
   } catch (err) {
     console.error('[Autollamadas job]', err)
