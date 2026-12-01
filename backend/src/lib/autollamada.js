@@ -15,6 +15,7 @@
 
 const prisma = require('./prisma')
 const { esTelefonoChileno, esNombreBasura } = require('./rrss')
+const { enviarPrimerContacto } = require('./whatsapp')
 
 const MARCA = '[Marcela-auto]'
 const MARCA_MANUAL = '[Marcela-manual]'
@@ -139,7 +140,14 @@ async function marcarConNota(leadId, numero, intento) {
  */
 async function autollamarLead(leadId) {
   if (!activa()) return 'desactivada'
-  if (!dentroDeHorario()) return 'fuera de horario'
+  if (!dentroDeHorario()) {
+    // Fuera de horario no se llama (el job lo llama al abrir la ventana), pero
+    // se le escribe por WhatsApp al instante para que no espere sin respuesta
+    const lead = await prisma.lead.findUnique({ where: { id: leadId }, include: { contacto: true, campanaRef: { select: { esWebinar: true } } } })
+    if (motivoNoLlamar({ lead, contacto: lead?.contacto })) return 'fuera de horario'
+    const wa = await enviarPrimerContacto(leadId, 'entró fuera del horario de llamadas', new Date(Date.now() - 3 * 24 * 3600_000))
+    return `fuera de horario · ${wa}`
+  }
   if (enCurso.has(leadId)) return 'en curso'
   enCurso.add(leadId)
   try {

@@ -12,7 +12,7 @@ const prisma = require('../lib/prisma')
 const { notificarLead } = require('../lib/notifications')
 const { VOZ_API_KEY_NOMBRE, VENDEDOR_FALLBACK_ID } = require('../config')
 const {
-  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
+  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento, esWhatsApp,
   variablesInicio, datosRecolectados, textoActividad,
   etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento,
 } = require('../lib/voz')
@@ -20,6 +20,7 @@ const { splitNombre, parsearFechaHoraCita } = require('../lib/webinar')
 const { webhookWebinar } = require('./publicController')
 const { vincularCampana } = require('../lib/campanas')
 const { clasificarLlamada } = require('../lib/clasificarLlamada')
+const { enviarPrimerContacto } = require('../lib/whatsapp')
 
 const CAMPANA_VOZ = 'Llamada IA Marcela'
 
@@ -282,6 +283,13 @@ const postLlamada = async (req, res) => {
     if (mov && mov.etapa !== leadActual.etapa) {
       await moverEtapaPorLlamada(leadActual, mov, resLlamada === 'sin_respuesta'
         ? `${ETIQUETA_RESULTADO[resLlamada]} (intento ${Math.min(intento || 1, 3)}/3)` : ETIQUETA_RESULTADO[resLlamada])
+    }
+
+    // Llamada 1 sin respuesta → WhatsApp de primer contacto (una vez por entrada).
+    // Si responde, las llamadas 2 y 3 se cancelan solas (ver reintentarNoContesta).
+    if (resLlamada === 'sin_respuesta' && (intento || 1) === 1 && !esWhatsApp(evento)) {
+      enviarPrimerContacto(encontrado.lead.id, 'no contestó la llamada 1')
+        .then(r => console.log('[WhatsApp tras llamada 1]', encontrado.lead.id, r))
     }
 
     // Tarea para el vendedor (o Felix): llamar al cliente que mostró interés
