@@ -5,11 +5,11 @@ import React, { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Card, Row, Col, Table, Tag, Spin, Typography, Button, Empty, Alert, Space, Tabs, DatePicker, Tooltip, Popover,
-  Select, InputNumber, App, Segmented, Statistic, Progress, Switch
+  Select, InputNumber, App, Segmented, Statistic, Progress, Switch, Input
 } from 'antd'
 import {
   InfoCircleOutlined, SyncOutlined, CheckCircleFilled, ExclamationCircleFilled, CloseCircleFilled, MinusCircleOutlined,
-  LinkOutlined, DisconnectOutlined, FunnelPlotOutlined, BarChartOutlined, AlertOutlined, SettingOutlined, EnvironmentOutlined, GlobalOutlined, FilePdfOutlined
+  LinkOutlined, DisconnectOutlined, FunnelPlotOutlined, BarChartOutlined, AlertOutlined, SettingOutlined, EnvironmentOutlined, GlobalOutlined, FilePdfOutlined, SendOutlined
 } from '@ant-design/icons'
 import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip as RTooltip, Legend, CartesianGrid, BarChart, Cell
@@ -401,6 +401,77 @@ function SaludLeads({ data, periodo }) {
 }
 
 // ── Pestaña Configuración (GERENTE) ───────────────────────────────
+// ── Conversions API: lo que el CRM le devuelve a Meta ────────────────
+const EVENTOS_CAPI = [
+  { k: 'Interesado', que: 'La etapa llegó a Interesado / Cotización enviada o más allá, o Marcela clasificó la llamada como "Interesado" o "Reunión agendada". Nunca por intentos de contacto ni por "no contesta".' },
+  { k: 'Cotizó', que: 'Se registró una cotización (o la etapa pasó a Cotización enviada).' },
+  { k: 'Visitó', que: 'Visita presencial con resultado "Asistió" (o etapa Visita realizada).' },
+  { k: 'Compró', que: 'Venta no anulada. Va con el valor en pesos (UF del día de la reserva).' },
+]
+
+function ConversionsApi() {
+  const qc = useQueryClient()
+  const { message } = App.useApp()
+  const [testCode, setTestCode] = useState('')
+  const { data: capi, isLoading } = useQuery({ queryKey: ['rrss-capi'], queryFn: () => api.get('/rrss/capi').then(r => r.data), refetchInterval: 60000 })
+  const enviar = useMutation({
+    mutationFn: (body) => api.post('/rrss/capi/enviar', body).then(r => r.data),
+    onSuccess: (d) => {
+      if (d.dryRun) message.info(`Simulación: mandaría ${d.eventos.length} evento(s)${d.omitidosSinMetaId ? `, omitiría ${d.omitidosSinMetaId} sin lead de Meta` : ''}`)
+      else message.success(`${d.test ? 'Prueba enviada' : 'Enviado'}: ${d.aceptados} aceptado(s), ${d.rechazados} rechazado(s)`)
+      qc.invalidateQueries({ queryKey: ['rrss-capi'] })
+    },
+    onError: (e) => message.error(e.response?.data?.error || 'Falló el envío'),
+  })
+  if (isLoading || !capi) return <Card size="small" title="Conversions API (CRM → Meta)"><Spin /></Card>
+  const estado = !capi.configurada ? <Tag icon={<DisconnectOutlined />}>No conectada</Tag>
+    : capi.ultimoOk === false ? <Tag color="red" icon={<CloseCircleFilled />}>Último envío con error</Tag>
+    : <Tag color="green" icon={<LinkOutlined />}>Conectada</Tag>
+  return (
+    <Card size="small" title={<Space>Conversions API (CRM → Meta){estado}</Space>}
+      extra={<Space.Compact>
+        <Input size="small" placeholder="Código de prueba (TEST…)" value={testCode} onChange={(e) => setTestCode(e.target.value.trim())} style={{ width: 190 }} allowClear />
+        <Button size="small" onClick={() => enviar.mutate({ dryRun: true })} loading={enviar.isPending} disabled={!capi.configurada}>Simular</Button>
+        <Button size="small" type="primary" icon={<SendOutlined />} onClick={() => enviar.mutate({ testEventCode: testCode || null })} loading={enviar.isPending} disabled={!capi.configurada}>
+          {testCode ? 'Enviar prueba' : 'Enviar ahora'}
+        </Button>
+      </Space.Compact>}
+    >
+      <Paragraph type="secondary" style={{ fontSize: 12.5, marginBottom: 8 }}>
+        Cada hora el CRM le avisa a Meta qué leads avanzaron de verdad, para que la pauta se optimice hacia gente que se interesa, cotiza, visita y compra, y no hacia quien solo deja el formulario. Se manda una vez por lead y evento, solo hechos de los últimos 7 días, identificados por el lead de Meta (nunca el nombre ni el teléfono en claro).
+        {capi.modoSinMetaId === 'hash' ? ' Los leads que no vienen de Meta se mandan solo con email y teléfono hasheados.' : ' Los leads que no vienen de Meta (web, referidos) no se mandan.'}
+      </Paragraph>
+      {!capi.configurada && <Alert type="warning" showIcon style={{ marginBottom: 8 }} message="Falta META_CAPI_TOKEN en el servidor. Mientras no esté, no se manda nada." />}
+      <Row gutter={[12, 12]} style={{ marginBottom: 10 }}>
+        <Col xs={12} md={6}><Statistic title="Último envío" value={capi.ultimoEnvio ? dayjs(capi.ultimoEnvio).format('D MMM HH:mm') : '—'} styles={{ content: { fontSize: 18 } }} /></Col>
+        <Col xs={12} md={6}><Statistic title="Aceptados (7 días)" value={capi.aceptados7d} styles={{ content: { fontSize: 18, color: '#0f9d58' } }} /></Col>
+        <Col xs={12} md={6}><Statistic title="Rechazados (7 días)" value={capi.rechazados7d} styles={{ content: { fontSize: 18, color: capi.rechazados7d ? '#b91c1c' : undefined } }} /></Col>
+        <Col xs={12} md={6}><Statistic title={<Tooltip title="Hechos de los últimos 7 días que todavía no se aceptaron. Se mandan en la próxima corrida.">Pendientes</Tooltip>} value={capi.pendientes} styles={{ content: { fontSize: 18 } }} suffix={capi.omitidosSinMetaId ? <Text type="secondary" style={{ fontSize: 11 }}>+{capi.omitidosSinMetaId} sin lead de Meta</Text> : null} /></Col>
+      </Row>
+      <Table
+        size="small" rowKey="k" dataSource={EVENTOS_CAPI} pagination={false} style={{ marginBottom: 10 }}
+        columns={[
+          { title: 'Evento', dataIndex: 'k', width: 110, render: (v) => <Text strong>{v}</Text> },
+          { title: 'Cuándo se manda', dataIndex: 'que', render: (v) => <Text type="secondary" style={{ fontSize: 12 }}>{v}</Text> },
+          { title: 'Enviados', key: 't', width: 90, align: 'right', render: (_, r) => capi.totalPorEvento?.[r.k] ?? 0 },
+        ]}
+      />
+      <Table
+        size="small" rowKey="id" dataSource={capi.ultimos} pagination={{ pageSize: 8, hideOnSinglePage: true }}
+        locale={{ emptyText: 'Todavía no se ha enviado ningún evento' }}
+        columns={[
+          { title: 'Enviado', dataIndex: 'enviadoEn', width: 130, render: (v) => dayjs(v).format('D MMM HH:mm') },
+          { title: 'Evento', dataIndex: 'evento', width: 100 },
+          { title: 'Lead', key: 'lead', render: (_, r) => r.leadId ? <a href={`/leads/${r.leadId}`} target="_blank" rel="noreferrer">#{r.leadId} {r.nombre || ''}</a> : '—' },
+          { title: 'Ocurrió', dataIndex: 'eventTime', width: 110, render: (v) => dayjs(v).format('D MMM HH:mm') },
+          { title: 'Valor', dataIndex: 'valorCLP', width: 110, align: 'right', render: (v) => v ? clp(v) : '' },
+          { title: 'Resultado', key: 'ok', width: 150, render: (_, r) => <Space size={4}>{r.test && <Tag style={{ margin: 0 }}>Prueba</Tag>}{r.ok ? <Tag color="green" style={{ margin: 0 }}>Aceptado</Tag> : <Tooltip title={r.error}><Tag color="red" style={{ margin: 0 }}>Rechazado{r.intentos > 1 ? ` ×${r.intentos}` : ''}</Tag></Tooltip>}{!r.conMetaId && <Tooltip title="Sin lead de Meta: se mandó solo con email/teléfono hasheados"><Tag style={{ margin: 0 }}>hash</Tag></Tooltip>}</Space> },
+        ]}
+      />
+    </Card>
+  )
+}
+
 function Configuracion({ data }) {
   const qc = useQueryClient()
   const { message } = App.useApp()
@@ -473,6 +544,7 @@ function Configuracion({ data }) {
           />
         </Card>
       </Col>
+      <Col span={24}><ConversionsApi /></Col>
       <Col span={24}>
         <Card size="small" title="Últimas sincronizaciones">
           <Table

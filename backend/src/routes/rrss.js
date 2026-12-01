@@ -19,5 +19,7 @@ router.get('/mapa',           c.listarMapa)
 router.put('/mapa/:id',       autorizar('GERENTE'), c.actualizarMapa)
 router.get('/sync-log',       c.listarSyncLog)
 router.post('/sync',          autorizar('GERENTE'), c.sincronizar)
+router.get('/capi',           c.capiEstado)
+router.post('/capi/enviar',   autorizar('GERENTE'), c.capiEnviar)
 
 module.exports = router

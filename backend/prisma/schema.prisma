@@ -568,6 +568,7 @@ model Lead {
   sesionesReunion     SesionReunion[]
   favoritos           LeadFavorito[]
   rrssMetaLeads       RrssMetaLead[]
+  rrssCapiLogs        RrssCapiLog[]
 
   @@index([contactoId])
   @@index([campanaId])
@@ -1698,4 +1699,30 @@ model RrssWebHistorico {
   importadoEn    DateTime @default(now())
 
   @@map("rrss_web_historico")
+}
+
+// ── RRSS: Conversions API (CRM → Meta) ──
+// Bitácora de cada evento devuelto a Meta (Contactado / Cotizó / Visitó / Compró). Un evento por lead y tipo: el
+// event_id determinístico (`${leadId}-${evento}`) evita duplicados aunque el job corra varias veces.
+model RrssCapiLog {
+  id         Int      @id @default(autoincrement())
+  eventId    String // `${leadId}-contactado|cotizo|visito|compro`
+  evento     String // Contactado | Cotizó | Visitó | Compró
+  leadId     Int?
+  metaLeadId String? // lead_id de Meta (desde rrss_meta_leads); null = se mandó solo con email/teléfono hasheados
+  eventTime  DateTime // cuándo ocurrió el hecho en el CRM
+  enviadoEn  DateTime @default(now())
+  ok         Boolean
+  test       Boolean  @default(false) // enviado con test_event_code (no cuenta como real)
+  intentos   Int      @default(1)
+  valorCLP   Int? // solo Compró
+  respuesta  Json?
+  error      String?
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, test])
+  @@index([leadId])
+  @@index([enviadoEn])
+  @@map("rrss_capi_log")
 }
