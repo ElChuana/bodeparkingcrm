@@ -195,11 +195,13 @@ function textoActividad(evento, clasif = null) {
     return { resultado: 'NO_CONTESTO', descripcion: `🤖 Marcela (IA) llamó: contestó y colgó sin hablar${dur ? ` (${dur})` : ''}. ${marca}` }
   }
   const lineas = []
-  const cat = clasif?.categoria ? ` · ${etiquetaCategoria(clasif.categoria)}` : ''
+  // En WhatsApp "no contesta" no tiene sentido: el chat existe, solo que sin conversación real
+  const etiqueta = clasif?.categoria === 'sin_respuesta' && esWhatsApp(evento) ? '💬 Sin conversación' : etiquetaCategoria(clasif?.categoria)
+  const cat = clasif?.categoria ? ` · ${etiqueta}` : ''
   lineas.push(esWhatsApp(evento)
     ? `💬 Chat de WhatsApp con Marcela (IA)${cat}`
     : `🤖 Llamada de Marcela (IA)${dur ? ` · ${dur}` : ''}${cat}`)
-  if (clasif?.categoria) lineas.push(`Categoría: ${etiquetaCategoria(clasif.categoria)}${clasif.motivo ? ` — ${clasif.motivo}` : ''}`)
+  if (clasif?.categoria) lineas.push(`Categoría: ${etiqueta}${clasif.motivo ? ` — ${clasif.motivo}` : ''}`)
   const resumen = data.analysis?.transcript_summary?.trim()
   if (resumen) lineas.push(`Resumen: ${resumen}`)
   const datos = datosRecolectados(evento)

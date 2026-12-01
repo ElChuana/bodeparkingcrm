@@ -22,6 +22,7 @@ const resumenDe = (desc) => String(desc || '').match(/Resumen:\s*(.+)/)?.[1]?.tr
 function categoriaDe(desc, contesto) {
   const linea = String(desc || '').match(/Categoría:\s*([^\n—]+)/)?.[1]?.trim()
   if (linea) {
+    if (linea === '💬 Sin conversación') return 'sin_respuesta'
     const k = Object.keys(CATEGORIAS).find(c => CATEGORIAS[c].etiqueta === linea)
     if (k) return k
   }
@@ -69,6 +70,7 @@ const dashboard = async (req, res) => {
       campana: a.lead.campana,
       etapa: a.lead.etapa,
       vendedor: a.lead.vendedor?.nombre || null,
+      canal: a.tipo === 'WHATSAPP' ? 'whatsapp' : 'llamada',
       contesto: a.resultado === 'CONTESTO',
       categoria: categoriaDe(a.descripcion, a.resultado === 'CONTESTO'),
       duracionSeg: duracionSeg(a.descripcion),
@@ -77,7 +79,9 @@ const dashboard = async (req, res) => {
       conversationId: convDe(a.descripcion),
     }))
 
-    const contestadas = llamadas.filter(l => l.contesto)
+    const soloLlamadas = llamadas.filter(l => l.canal === 'llamada')
+    const chats = llamadas.filter(l => l.canal === 'whatsapp')
+    const contestadas = soloLlamadas.filter(l => l.contesto)
     const segs = contestadas.map(l => l.duracionSeg).filter(Number.isFinite)
     const autosOk = autos.filter(a => !a.descripcion.startsWith('⚠️'))
     const respuestaMin = autosOk
@@ -94,9 +98,11 @@ const dashboard = async (req, res) => {
     res.json({
       desde, hasta,
       kpis: {
-        llamadas: llamadas.length,
+        llamadas: soloLlamadas.length,
         contestadas: contestadas.length,
-        tasaContacto: llamadas.length ? contestadas.length / llamadas.length : null,
+        tasaContacto: soloLlamadas.length ? contestadas.length / soloLlamadas.length : null,
+        chatsWhatsapp: chats.length,
+        chatsConRespuesta: chats.filter(c => c.contesto).length,
         reuniones: citas.length,
         tasaReunion: contestadas.length ? citas.length / contestadas.length : null,
         minutos: Math.round(llamadas.reduce((s, l) => s + (l.duracionSeg || 0), 0) / 60),

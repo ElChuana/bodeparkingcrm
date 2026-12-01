@@ -56,13 +56,17 @@ export default function Marcela() {
   const columnasLlamadas = [
     { title: 'Fecha', dataIndex: 'fecha', width: 120, render: f => dayjs(f).format('D MMM HH:mm') },
     { title: 'Cliente', dataIndex: 'cliente', width: 180, render: (c, r) => <a onClick={() => navigate(`/leads/${r.leadId}`)}>{c || 'Sin nombre'}</a> },
+    { title: 'Canal', dataIndex: 'canal', width: 110,
+      filters: [{ text: 'Llamada', value: 'llamada' }, { text: 'WhatsApp', value: 'whatsapp' }],
+      onFilter: (v, r) => r.canal === v,
+      render: c => c === 'whatsapp' ? <Tag color="green">💬 WhatsApp</Tag> : <Tag color="blue">📞 Llamada</Tag> },
     { title: 'Categoría', dataIndex: 'categoria', width: 190,
       filters: (data.porCategoria || []).map(c => ({ text: c.etiqueta, value: c.categoria })),
       onFilter: (v, r) => r.categoria === v,
       render: (c, r) => c
-        ? <Tooltip title={r.motivoCategoria}><Tag color={COLOR_CAT[c] || 'default'}>{etiquetaCat[c] || c}</Tag></Tooltip>
+        ? <Tooltip title={r.motivoCategoria}><Tag color={COLOR_CAT[c] || 'default'}>{r.canal === 'whatsapp' && c === 'sin_respuesta' ? '💬 Sin conversación' : (etiquetaCat[c] || c)}</Tag></Tooltip>
         : <Text type="secondary">sin clasificar</Text> },
-    { title: 'Duración', dataIndex: 'duracionSeg', width: 100, render: dur },
+    { title: 'Duración', dataIndex: 'duracionSeg', width: 100, render: (d, r) => r.canal === 'whatsapp' ? '—' : dur(d) },
     { title: 'Campaña', dataIndex: 'campana', width: 180, ellipsis: true },
     { title: 'Resumen', dataIndex: 'resumen', render: r => <Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: 'más' }}>{r}</Paragraph> },
   ]
@@ -91,6 +95,7 @@ export default function Marcela() {
 
       <Row gutter={[12, 12]}>
         <Col xs={12} md={8} xl={4}><Kpi titulo="Llamadas" valor={k.llamadas} icono={<PhoneOutlined />} color="#0091C3" ayuda="Llamadas de Marcela registradas en los leads (contestadas o no)" /></Col>
+ <Col xs={12} md={8} xl={4}><Kpi titulo="Chats de WhatsApp" valor={k.chatsWhatsapp ?? 0} sufijo={<Text type="secondary" style={{ fontSize: 14 }}>{k.chatsConRespuesta ?? 0} con respuesta</Text>} icono={<span>💬</span>} color="#16a34a" ayuda="Conversaciones de WhatsApp con Marcela" /></Col>
         <Col xs={12} md={8} xl={4}><Kpi titulo="Contestadas" valor={k.contestadas} sufijo={<Text type="secondary" style={{ fontSize: 14 }}>{pct(k.tasaContacto)}</Text>} icono={<CheckCircleOutlined />} color="#16a34a" ayuda="El cliente habló al menos una vez" /></Col>
         <Col xs={12} md={8} xl={4}><Kpi titulo="Reuniones agendadas" valor={k.reuniones} sufijo={<Text type="secondary" style={{ fontSize: 14 }}>{pct(k.tasaReunion)}</Text>} icono={<CalendarOutlined />} color="#7c3aed" ayuda="Reuniones que agendó Marcela · % sobre llamadas contestadas" /></Col>
         <Col xs={12} md={8} xl={4}><Kpi titulo="Duración promedio" valor={dur(k.duracionPromedioSeg)} icono={<ClockCircleOutlined />} color="#f59e0b" ayuda="Promedio de las llamadas contestadas" /></Col>
@@ -133,7 +138,7 @@ export default function Marcela() {
           locale={{ emptyText: 'Todavía no agenda reuniones en este período' }} />
       </Card>
 
-      <Card size="small" title={`Llamadas (${data.llamadas.length})`} style={{ marginTop: 12 }}>
+      <Card size="small" title={`Llamadas y chats (${data.llamadas.length})`} style={{ marginTop: 12 }}>
         <Table size="small" rowKey="id" dataSource={data.llamadas} columns={columnasLlamadas} pagination={{ pageSize: 20 }} scroll={{ x: 900 }} />
       </Card>
     </div>
