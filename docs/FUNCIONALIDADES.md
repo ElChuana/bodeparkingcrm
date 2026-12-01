@@ -137,6 +137,7 @@
 - También: `GET /api/actividades` — listado global / calendario (filtros desde/hasta/usuarioId; GERENTE/JEFE_VENTAS ven todo)
 - Las crean también: visitas (REUNION_COMERCIAL), Comuro (REUNION_COMERCIAL), email enviado/recibido (EMAIL)
 - Fuente de actividad para: alerta `LEAD_SIN_ACTIVIDAD` (`lib/reportes.js`), reportes diario/semanal e IA
+- **Pendientes del equipo** (dic 2026): `GET /api/actividades/pendientes` (`listarPendientes`) — actividades **agendadas** (fecha > creadoEn + 5 min) con responsable y `resultado` null, de −30 a +30 días, con `atrasada`. Gerencia/JV ven todas (filtro `usuarioId`), vendedor solo las suyas. Pestaña **Pendientes** (por defecto) en `pages/visitas/Visitas.jsx`: filtro responsable, Todas / Atrasadas / Hoy, botón **Hecha** = `PATCH /leads/:leadId/actividades/:id { resultado: 'HECHO' }`. Incluye las tareas que deja Marcela (IA)
 - **NO confundir con Recordatorios** — las actividades son la fuente de verdad
 
 ### NOTAS — anidado en `/api/leads/:leadId/interacciones`

@@ -140,4 +140,51 @@ const listarTodas = async (req, res) => {
   }
 }
 
-module.exports = { listarPorLead, listarTodas, crear, actualizar, eliminar }
+// ─── GET /api/actividades/pendientes ──────────────────────────────
+// Tareas abiertas del equipo: actividades AGENDADAS (fecha posterior a su
+// creación) con responsable y sin resultado. Incluye las atrasadas de los
+// últimos 30 días y las próximas 30. Gerencia/JV ven todo (o filtran por
+// usuarioId); un vendedor solo las suyas. Cerrar = PATCH resultado 'HECHO'.
+const AGENDADA_MIN_MS = 5 * 60_000 // separa una tarea de un registro "lo hice ahora"
+
+function esTareaAgendada(a) {
+  return a.fecha.getTime() - a.creadoEn.getTime() > AGENDADA_MIN_MS
+}
+
+const listarPendientes = async (req, res) => {
+  const esGerenciaOJV = ['GERENTE', 'JEFE_VENTAS'].includes(req.usuario.rol)
+  const { usuarioId } = req.query
+  const filtroUsuario = esGerenciaOJV
+    ? (usuarioId ? { usuarioId: Number(usuarioId) } : { usuarioId: { not: null } })
+    : { usuarioId: req.usuario.id }
+  const ahora = Date.now()
+  try {
+    const filas = await prisma.actividad.findMany({
+      where: {
+        resultado: null,
+        fecha: { gte: new Date(ahora - 30 * 864e5), lte: new Date(ahora + 30 * 864e5) },
+        ...filtroUsuario,
+      },
+      include: {
+        usuario: { select: { id: true, nombre: true, apellido: true } },
+        lead: { select: { id: true, etapa: true, contacto: { select: { nombre: true, apellido: true, telefono: true } } } },
+      },
+      orderBy: { fecha: 'asc' },
+    })
+    res.json(filas.filter(esTareaAgendada).map(a => ({
+      id: a.id, leadId: a.leadId, tipo: a.tipo, fecha: a.fecha, descripcion: a.descripcion,
+      atrasada: a.fecha.getTime() < ahora,
+      responsable: a.usuario ? `${a.usuario.nombre} ${a.usuario.apellido || ''}`.trim() : null,
+      responsableId: a.usuario?.id || null,
+      cliente: `${a.lead.contacto.nombre || ''} ${a.lead.contacto.apellido || ''}`.trim(),
+      telefono: a.lead.contacto.telefono,
+      etapa: a.lead.etapa,
+    })))
+  } catch (err) {
+    console.error('[Actividades pendientes]', err)
+    res.status(500).json({ error: 'Error al obtener las tareas pendientes.' })
+  }
+}
+
+module.exports = {
+  listarPendientes, esTareaAgendada, listarPorLead, listarTodas, crear, actualizar, eliminar }

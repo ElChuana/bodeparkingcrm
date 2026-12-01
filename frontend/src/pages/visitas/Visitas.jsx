@@ -1,11 +1,11 @@
 import { useState, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Table, Tag, Typography, Select, Space, DatePicker,
-  Button, Tabs, Calendar, Badge, Tooltip
+  Button, Tabs, Calendar, Badge, Tooltip, App, Popconfirm, Segmented
 } from 'antd'
 import { useNavigate } from 'react-router-dom'
-import { CalendarOutlined, UnorderedListOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons'
+import { CalendarOutlined, UnorderedListOutlined, LeftOutlined, RightOutlined, CheckOutlined, ScheduleOutlined } from '@ant-design/icons'
 import { format, startOfMonth, endOfMonth, addMonths, subMonths } from 'date-fns'
 import { es } from 'date-fns/locale'
 import dayjs from 'dayjs'
@@ -29,6 +29,92 @@ const TIPO_BADGE = {
 const TIPO_LABEL = {
   LLAMADA: 'Llamada', EMAIL: 'Email', WHATSAPP: 'WhatsApp',
   REUNION: 'Reunión', REUNION_COMERCIAL: 'Reunión comercial', OTRO: 'Otra',
+}
+
+// ─── Vista Pendientes del equipo ──────────────────────────────────
+// Tareas agendadas sin cerrar (llamar de vuelta, llamar al cliente, reuniones…),
+// incluidas las que deja Marcela (IA). Gerencia ve todas; un vendedor, las suyas.
+function VistaPendientes({ vendedorId, setVendedorId, vendedores }) {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const { message } = App.useApp()
+  const [cuando, setCuando] = useState('todas')
+
+  const { data: tareas = [], isLoading } = useQuery({
+    queryKey: ['actividades-pendientes', vendedorId],
+    queryFn: () => api.get('/actividades/pendientes', { params: vendedorId ? { usuarioId: vendedorId } : {} }).then(r => r.data),
+    refetchInterval: 60_000,
+  })
+
+  const cerrar = useMutation({
+    mutationFn: (t) => api.patch(`/leads/${t.leadId}/actividades/${t.id}`, { resultado: 'HECHO' }),
+    onSuccess: () => {
+      message.success('Tarea marcada como hecha')
+      qc.invalidateQueries({ queryKey: ['actividades-pendientes'] })
+      qc.invalidateQueries({ queryKey: ['actividades-cal'] })
+    },
+    onError: err => message.error(err.response?.data?.error || 'No se pudo cerrar la tarea'),
+  })
+
+  const hoyDia = diaChile(new Date())
+  const visibles = tareas.filter(t =>
+    cuando === 'atrasadas' ? t.atrasada
+      : cuando === 'hoy' ? diaChile(t.fecha) === hoyDia
+        : true)
+  const nAtrasadas = tareas.filter(t => t.atrasada).length
+
+  const columns = [
+    { title: 'Cuándo', dataIndex: 'fecha', width: 150,
+      render: (f, t) => <Space direction="vertical" size={0}>
+        <Text strong={t.atrasada} type={t.atrasada ? 'danger' : undefined}>{fechaHoraChile(f)}</Text>
+        {t.atrasada && <Tag color="red" style={{ marginInlineEnd: 0 }}>Atrasada</Tag>}
+      </Space> },
+    { title: 'Responsable', dataIndex: 'responsable', width: 150 },
+    { title: 'Cliente', dataIndex: 'cliente', width: 190,
+      render: (c, t) => <Space direction="vertical" size={0}>
+        <a onClick={() => navigate(`/leads/${t.leadId}`)}>{c || 'Sin nombre'}</a>
+        <Text type="secondary" style={{ fontSize: 12 }}>{t.telefono}</Text>
+      </Space> },
+    { title: 'Tipo', dataIndex: 'tipo', width: 120,
+      render: tipo => <Tag color={TIPO_BADGE[tipo] === 'processing' ? 'blue' : TIPO_BADGE[tipo] === 'success' ? 'green' : TIPO_BADGE[tipo] === 'warning' ? 'orange' : 'default'}>{TIPO_LABEL[tipo] || tipo}</Tag> },
+    { title: 'Qué hacer', dataIndex: 'descripcion',
+      render: d => <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: 'más' }}>{d}</Typography.Paragraph> },
+    { title: '', key: 'acciones', width: 90,
+      render: (_, t) => <Popconfirm title="¿Marcar como hecha?" okText="Hecha" cancelText="Cancelar" onConfirm={() => cerrar.mutate(t)}>
+        <Button size="small" icon={<CheckOutlined />} loading={cerrar.isPending && cerrar.variables?.id === t.id}>Hecha</Button>
+      </Popconfirm> },
+  ]
+
+  return (
+    <>
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Select
+          allowClear
+          placeholder="Todos los responsables"
+          style={{ width: 200 }}
+          value={vendedorId}
+          onChange={setVendedorId}
+          options={vendedores.map(u => ({ value: u.id, label: `${u.nombre} ${u.apellido}` }))}
+        />
+        <Segmented value={cuando} onChange={setCuando} options={[
+          { value: 'todas', label: `Todas (${tareas.length})` },
+          { value: 'atrasadas', label: `Atrasadas (${nAtrasadas})` },
+          { value: 'hoy', label: 'Hoy' },
+        ]} />
+        <Text type="secondary" style={{ fontSize: 12 }}>Tareas agendadas sin cerrar, de los últimos 30 días y los próximos 30.</Text>
+      </Space>
+      <Table
+        dataSource={visibles}
+        columns={columns}
+        rowKey="id"
+        loading={isLoading}
+        size="small"
+        pagination={{ pageSize: 25, showSizeChanger: false }}
+        scroll={{ x: 900 }}
+        locale={{ emptyText: 'No hay tareas pendientes' }}
+      />
+    </>
+  )
 }
 
 // ─── Vista Calendario ─────────────────────────────────────────────
@@ -323,6 +409,11 @@ export default function Visitas() {
 
   const tabs = [
     {
+      key: 'pendientes',
+      label: <span><ScheduleOutlined /> Pendientes</span>,
+      children: <VistaPendientes vendedorId={vendedorId} setVendedorId={setVendedorId} vendedores={vendedores} />
+    },
+    {
       key: 'lista',
       label: <span><UnorderedListOutlined /> Lista</span>,
       children: (
@@ -347,7 +438,7 @@ export default function Visitas() {
   return (
     <div>
       <Title level={4} style={{ marginBottom: 16 }}>Visitas y Actividades</Title>
-      <Tabs items={tabs} defaultActiveKey="lista" />
+      <Tabs items={tabs} defaultActiveKey="pendientes" />
     </div>
   )
 }
