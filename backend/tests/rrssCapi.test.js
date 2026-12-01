@@ -1,0 +1,62 @@
+const test = require('node:test')
+const assert = require('node:assert')
+const capi = require('../src/lib/metaCapi')
+
+test('normalizarTelefono: formatos chilenos y basura del conector', () => {
+  assert.strictEqual(capi.normalizarTelefono('p:+56 9 9437 3031'), '56994373031')
+  assert.strictEqual(capi.normalizarTelefono('‪+56 9 9437 3031‬'), '56994373031')
+  assert.strictEqual(capi.normalizarTelefono('994373031'), '56994373031')
+  assert.strictEqual(capi.normalizarTelefono('94373031'), '56994373031')
+  assert.strictEqual(capi.normalizarTelefono('0056994373031'), '56994373031')
+  assert.strictEqual(capi.normalizarTelefono('123'), null)
+  assert.strictEqual(capi.normalizarTelefono(null), null)
+})
+
+test('normalizarEmail y hashes SHA-256 sobre el dato normalizado', () => {
+  assert.strictEqual(capi.normalizarEmail('  Juan@Mail.COM '), 'juan@mail.com')
+  assert.strictEqual(capi.normalizarEmail('sin-arroba'), null)
+  // sha256('juan@mail.com')
+  assert.strictEqual(capi.hashEmail('Juan@Mail.com'), require('crypto').createHash('sha256').update('juan@mail.com').digest('hex'))
+  assert.strictEqual(capi.hashTelefono('x'), null)
+})
+
+test('etapaDeNota y etapas de interés', () => {
+  assert.strictEqual(capi.etapaDeNota('Etapa cambiada: NUEVO → COTIZACION_ENVIADA'), 'COTIZACION_ENVIADA')
+  assert.strictEqual(capi.etapaDeNota('Etapa cambiada: NO_CONTESTA → PERDIDO. Motivo: OTRO — x'), 'PERDIDO')
+  assert.strictEqual(capi.etapaDeNota('Lead ingresado vía API'), null)
+  for (const e of ['INTERESADO', 'COTIZACION_ENVIADA', 'VISITA_REALIZADA', 'RESERVA', 'ENTREGA']) assert.ok(capi.esEtapaInteres(e), e)
+  for (const e of ['NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_4', 'SEGUIMIENTO', 'PERDIDO']) assert.ok(!capi.esEtapaInteres(e), e)
+})
+
+test('enVentana: solo últimos 7 días, nada futuro', () => {
+  const ahora = new Date('2026-12-01T12:00:00Z')
+  assert.ok(capi.enVentana('2026-11-30T12:00:00Z', ahora))
+  assert.ok(capi.enVentana('2026-11-24T12:30:00Z', ahora))
+  assert.ok(!capi.enVentana('2026-11-24T11:00:00Z', ahora))
+  assert.ok(!capi.enVentana('2026-12-02T12:00:00Z', ahora))
+  assert.ok(!capi.enVentana('no-fecha', ahora))
+})
+
+test('armarEvento: lead_id entero sin perder precisión, hashes, Compró con valor en CLP', () => {
+  const ev = capi.armarEvento({ leadId: 12524, evento: 'Compró', fecha: '2026-11-27T15:00:00Z', metaLeadId: '1116006484600201',
+    email: 'A@b.cl', telefono: 'p:+56 9 1234 5678', valorCLP: 3990000.4 })
+  assert.strictEqual(ev.event_name, 'Compró')
+  assert.strictEqual(ev.event_id, '12524-compro')
+  assert.strictEqual(ev.event_time, Math.floor(Date.parse('2026-11-27T15:00:00Z') / 1000))
+  assert.strictEqual(ev.action_source, 'system_generated')
+  assert.deepStrictEqual(ev.custom_data, { lead_event_source: 'BodeParking CRM', event_source: 'crm', value: 3990000, currency: 'CLP' })
+  assert.strictEqual(ev.user_data.em.length, 1)
+  assert.strictEqual(ev.user_data.ph.length, 1)
+  const json = capi.serializarEventos([ev])
+  assert.ok(json.includes('"lead_id":1116006484600201,'), json) // número, no string
+  assert.ok(!json.includes('__LEADID_'))
+  assert.ok(!json.includes('A@b.cl') && !json.includes('1234'), 'nunca va el dato en claro')
+})
+
+test('armarEvento: sin lead_id ni email ni teléfono → null; con prefijo l: lo quita', () => {
+  assert.strictEqual(capi.armarEvento({ leadId: 1, evento: 'Interesado', fecha: new Date(), metaLeadId: null, email: 'x', telefono: '12' }), null)
+  const ev = capi.armarEvento({ leadId: 7, evento: 'Interesado', fecha: new Date(), metaLeadId: 'l:123456789012345' })
+  assert.strictEqual(capi.serializarEventos([ev]).includes('"lead_id":123456789012345'), true)
+  assert.strictEqual(ev.custom_data.value, undefined)
+  assert.strictEqual(capi.eventId(7, 'Visitó'), '7-visito')
+})

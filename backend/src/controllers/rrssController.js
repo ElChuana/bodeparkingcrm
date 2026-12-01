@@ -10,6 +10,7 @@ const { normalizarRegion, REGIONES } = require('../lib/regiones')
 const ga4 = require('../lib/ga4')
 const clarity = require('../lib/clarity')
 const { rrssSyncWeb } = require('../jobs/rrssSyncWeb')
+const { rrssCapiEnviar, estadoCapi } = require('../jobs/rrssCapi')
 const { armarEmbudo } = require('../lib/rrssEmbudo')
 
 // Fechas del período en UTC puro (rrss_meta_diario.fecha es DATE; Prisma lo entrega como medianoche UTC)
@@ -755,5 +756,19 @@ const sincronizar = async (req, res) => {
   } catch (err) { res.status(500).json({ error: `Falló la sincronización: ${err.message}` }) }
 }
 
-module.exports = { informe, leadsPerdidos, mapaDatos, segmentacion, web, sincronizarWeb, informeHtml,
+// GET /api/rrss/capi — estado de la Conversions API (último envío, aceptados/rechazados, pendientes, bitácora)
+const capiEstado = async (_req, res) => {
+  try { res.json(await estadoCapi()) } catch (err) { res.status(500).json({ error: err.message }) }
+}
+
+// POST /api/rrss/capi/enviar { testEventCode?, dryRun?, leadId? } — "Enviar ahora" (solo GERENTE)
+const capiEnviar = async (req, res) => {
+  try {
+    const d = await rrssCapiEnviar({ testEventCode: String(req.body?.testEventCode || '').trim() || null, dryRun: !!req.body?.dryRun, leadId: req.body?.leadId || null })
+    if (!d) return res.status(400).json({ error: 'META_CAPI_TOKEN no está configurado en el servidor.' })
+    res.json(d)
+  } catch (err) { res.status(500).json({ error: `Falló el envío a Meta: ${err.message}` }) }
+}
+
+module.exports = { capiEstado, capiEnviar, informe, leadsPerdidos, mapaDatos, segmentacion, web, sincronizarWeb, informeHtml,
   datosInforme, datosLeadsPerdidos, datosMapa, datosWeb, obtenerSegmentacion, estadoCampana, listarUmbrales, actualizarUmbral, listarMapa, actualizarMapa, listarSyncLog, sincronizar, semaforo, mediana }
