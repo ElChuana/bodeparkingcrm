@@ -274,6 +274,8 @@ const postLlamada = async (req, res) => {
         tipo: texto.tipo || 'LLAMADA', // WHATSAPP si fue chat
         descripcion,
         resultado,
+        categoria: clasif.categoria || null, // estructurado (la descripción sigue llevando "Categoría: …" para la gente)
+        categoriaFuente: clasif.fuente || null, // reglas | ia | respaldo — CAPI solo confía en reglas/ia
         fecha: Number.isFinite(inicioSeg) && inicioSeg > 0 ? new Date(inicioSeg * 1000) : new Date(),
       },
     })

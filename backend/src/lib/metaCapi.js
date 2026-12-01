@@ -70,6 +70,18 @@ function etapaDeNota(descripcion) {
 
 const esEtapaInteres = (etapa) => ETAPAS_INTERES.includes(etapa)
 
+// Llamadas de Marcela (IA) que cuentan como interés aunque la etapa no cambie. Misma regla que el SQL de jobs/rrssCapi.js.
+// Con campo estructurado (actividades.categoria): interesado | reunion_agendada y fuente reglas | ia (NUNCA 'respaldo',
+// que es "Groq falló → interesado por defecto"). Llamadas antiguas sin campo: regex sobre "Categoría: 👍 Interesado" en la descripción.
+const CATEGORIAS_LLAMADA_INTERES = ['interesado', 'reunion_agendada']
+const ETIQUETAS_LLAMADA_INTERES = ['Interesado', 'Reunión agendada']
+const RE_CATEGORIA_INTERES = new RegExp(`Categoría: \\S+ (${ETIQUETAS_LLAMADA_INTERES.join('|')})\\b`)
+function esLlamadaInteres(a) {
+  if (!a || a.tipo !== 'LLAMADA' || a.resultado !== 'CONTESTO') return false
+  if (a.categoria) return CATEGORIAS_LLAMADA_INTERES.includes(a.categoria) && a.categoriaFuente !== 'respaldo'
+  return RE_CATEGORIA_INTERES.test(String(a.descripcion || ''))
+}
+
 const eventId = (leadId, evento) => `${leadId}-${EVENTOS[evento] || evento.toLowerCase()}`
 
 // ¿El hecho está dentro de la ventana que Meta acepta? (no futuro, no más viejo que 7 días)
@@ -124,6 +136,6 @@ async function enviarEventos(eventos, { testEventCode = null } = {}) {
   }
 }
 
-module.exports = { VENTANA_DIAS, LOTE, ETAPAS_INTERES, EVENTOS, ORDEN_EVENTOS, configCapi, capiDisponible,
+module.exports = { VENTANA_DIAS, LOTE, ETAPAS_INTERES, EVENTOS, ORDEN_EVENTOS, CATEGORIAS_LLAMADA_INTERES, ETIQUETAS_LLAMADA_INTERES, esLlamadaInteres, configCapi, capiDisponible,
   normalizarEmail, normalizarTelefono, hashEmail, hashTelefono, etapaDeNota, esEtapaInteres, eventId, enVentana,
   armarEvento, serializarEventos, enviarEventos }

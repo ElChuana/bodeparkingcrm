@@ -60,3 +60,21 @@ test('armarEvento: sin lead_id ni email ni teléfono → null; con prefijo l: lo
   assert.strictEqual(ev.custom_data.value, undefined)
   assert.strictEqual(capi.eventId(7, 'Visitó'), '7-visito')
 })
+
+test('esLlamadaInteres: campo estructurado manda; respaldo nunca; llamadas viejas por texto', () => {
+  const base = { tipo: 'LLAMADA', resultado: 'CONTESTO', descripcion: '🤖 Llamada de Marcela (IA) · 2 min · 👍 Interesado\nCategoría: 👍 Interesado — preguntó precios' }
+  assert.ok(capi.esLlamadaInteres({ ...base, categoria: 'interesado', categoriaFuente: 'ia' }))
+  assert.ok(capi.esLlamadaInteres({ ...base, categoria: 'reunion_agendada', categoriaFuente: 'reglas' }))
+  assert.ok(!capi.esLlamadaInteres({ ...base, categoria: 'interesado', categoriaFuente: 'respaldo' }), 'Groq falló → no es interés')
+  assert.ok(!capi.esLlamadaInteres({ ...base, categoria: 'rellamar', categoriaFuente: 'ia' }))
+  assert.ok(!capi.esLlamadaInteres({ ...base, categoria: 'no_interesado', categoriaFuente: 'ia', descripcion: 'Categoría: 👎 No le interesa' }))
+  // sin campo (llamadas anteriores a dic-2026): regex sobre la descripción
+  assert.ok(capi.esLlamadaInteres({ ...base, categoria: null }))
+  assert.ok(capi.esLlamadaInteres({ ...base, categoria: null, descripcion: 'Categoría: 📅 Reunión agendada' }))
+  assert.ok(!capi.esLlamadaInteres({ ...base, categoria: null, descripcion: 'Categoría: 👎 No le interesa — busca en otra comuna' }))
+  assert.ok(!capi.esLlamadaInteres({ ...base, categoria: null, descripcion: 'Categoría: 🔁 Llamar de nuevo' }))
+  assert.ok(!capi.esLlamadaInteres({ ...base, categoria: null, descripcion: 'Categoría: 📵 No contesta' }))
+  // no contestó o no es llamada
+  assert.ok(!capi.esLlamadaInteres({ ...base, resultado: 'NO_CONTESTO', categoria: 'interesado', categoriaFuente: 'ia' }))
+  assert.ok(!capi.esLlamadaInteres({ ...base, tipo: 'WHATSAPP', categoria: 'interesado', categoriaFuente: 'ia' }))
+})

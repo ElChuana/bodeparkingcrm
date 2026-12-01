@@ -661,6 +661,8 @@ model Actividad {
   descripcion String
   fecha       DateTime      @default(now()) // puede ser futura → aparece en el calendario
   resultado   String?
+  categoria       String? // llamadas de Marcela (IA): interesado | reunion_agendada | rellamar | no_interesado | no_contactar | numero_equivocado | sin_respuesta
+  categoriaFuente String? // reglas | ia | respaldo (Groq falló → "interesado" por defecto, NO es señal de interés)
   creadoEn    DateTime      @default(now())
 
   lead    Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)

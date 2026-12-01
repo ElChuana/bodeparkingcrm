@@ -5,14 +5,11 @@ const prisma = require('../lib/prisma')
 const { Prisma } = require('@prisma/client')
 const capi = require('../lib/metaCapi')
 
-// Categorías de una llamada de Marcela (IA) que cuentan como interés aunque la etapa no cambie.
-// "No contesta", "No le interesa", "Llamar de nuevo", "No llamar más" y "Número equivocado" NO disparan nada.
-const CATEGORIAS_LLAMADA_INTERES = ['Interesado', 'Reunión agendada']
 
 // Hechos del CRM que generan evento, por lead, con la fecha en que ocurrieron por primera vez.
 // - Interesado: primera vez que (a) la etapa llegó a INTERESADO / COTIZACION_ENVIADA / una posterior (nota
-//   "Etapa cambiada: X → Y" del historial), o (b) una llamada de Marcela contestada quedó "👍 Interesado" /
-//   "📅 Reunión agendada", o (c) hubo cotización, visita realizada o venta (si saltó etapas igual se manda).
+//   "Etapa cambiada: X → Y" del historial), o (b) una llamada de Marcela contestada quedó interesado / reunion_agendada
+//   (campo actividades.categoria con fuente reglas|ia, nunca 'respaldo'; llamadas viejas: texto "Categoría: 👍 Interesado"), o (c) hubo cotización, visita realizada o venta (si saltó etapas igual se manda).
 // - Cotizó: registro de cotización o etapa COTIZACION_ENVIADA (lo primero).
 // - Visitó: visita presencial con resultado ASISTIO o etapa VISITA_REALIZADA (lo primero).
 // - Compró: venta no anulada (fecha de reserva).
@@ -21,7 +18,10 @@ async function candidatosCapi({ desde, leadId = null } = {}) {
   const ahora = new Date()
   const desdeF = desde || new Date(ahora.getTime() - capi.VENTANA_DIAS * 86400000)
   const interes = Prisma.join(capi.ETAPAS_INTERES)
-  const reCategoria = `Categoría: \\S+ (${CATEGORIAS_LLAMADA_INTERES.join('|')})\\M`
+  // Llamadas de Marcela que cuentan como interés (misma regla que capi.esLlamadaInteres): campo estructurado si existe,
+  // regex sobre la descripción para las llamadas anteriores a dic-2026. 'respaldo' (Groq falló) nunca cuenta.
+  const catInteres = Prisma.join(capi.CATEGORIAS_LLAMADA_INTERES)
+  const reCategoria = `Categoría: \\S+ (${capi.ETIQUETAS_LLAMADA_INTERES.join('|')})\\M`
   const filtroLead = leadId ? Prisma.sql`AND l.id = ${Number(leadId)}` : Prisma.empty
   const filas = await prisma.$queryRaw`
     WITH etapas AS (
@@ -36,7 +36,9 @@ async function candidatosCapi({ desde, leadId = null } = {}) {
     ),
     llamada_interes AS (
       SELECT "leadId", MIN(fecha) AS fecha FROM actividades
-      WHERE tipo = 'LLAMADA' AND resultado = 'CONTESTO' AND descripcion ~ ${reCategoria}
+      WHERE tipo = 'LLAMADA' AND resultado = 'CONTESTO' AND (
+        (categoria IS NOT NULL AND categoria IN (${catInteres}) AND COALESCE("categoriaFuente", '') <> 'respaldo')
+        OR (categoria IS NULL AND descripcion ~ ${reCategoria}))
       GROUP BY "leadId"
     ),
     hechos AS (
@@ -170,4 +172,4 @@ async function estadoCapi() {
   }
 }
 
-module.exports = { rrssCapiEnviar, candidatosCapi, pendientesCapi, estadoCapi, CATEGORIAS_LLAMADA_INTERES }
+module.exports = { rrssCapiEnviar, candidatosCapi, pendientesCapi, estadoCapi }
