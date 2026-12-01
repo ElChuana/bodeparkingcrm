@@ -20,6 +20,16 @@ test('normalizarEmail y hashes SHA-256 sobre el dato normalizado', () => {
   assert.strictEqual(capi.hashTelefono('x'), null)
 })
 
+test('esCotizacionEnviada: un BORRADOR no cuenta como Cotizó ni como Interesado', () => {
+  assert.ok(!capi.esCotizacionEnviada('BORRADOR'))
+  for (const e of ['ENVIADA', 'ACEPTADA', 'RECHAZADA']) assert.ok(capi.esCotizacionEnviada(e), e)
+  assert.ok(!capi.ESTADOS_COTIZACION_ENVIADA.includes('BORRADOR'))
+  // Debe cubrir exactamente el enum EstadoCotizacion de Prisma menos BORRADOR (si se agrega un estado, decidir aquí si cuenta).
+  const schema = require('fs').readFileSync(require('path').join(__dirname, '..', 'prisma', 'schema.prisma'), 'utf8')
+  const enumCot = schema.match(/enum EstadoCotizacion \{([^}]*)\}/)[1].trim().split(/\s+/)
+  assert.deepStrictEqual(enumCot.filter(e => e !== 'BORRADOR').sort(), [...capi.ESTADOS_COTIZACION_ENVIADA].sort())
+})
+
 test('etapaDeNota y etapas de interés', () => {
   assert.strictEqual(capi.etapaDeNota('Etapa cambiada: NUEVO → COTIZACION_ENVIADA'), 'COTIZACION_ENVIADA')
   assert.strictEqual(capi.etapaDeNota('Etapa cambiada: NO_CONTESTA → PERDIDO. Motivo: OTRO — x'), 'PERDIDO')

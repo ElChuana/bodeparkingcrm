@@ -70,6 +70,11 @@ function etapaDeNota(descripcion) {
 
 const esEtapaInteres = (etapa) => ETAPAS_INTERES.includes(etapa)
 
+// Cotizaciones que cuentan para Cotizó / Interesado: solo las que salieron del borrador (enum EstadoCotizacion sin BORRADOR).
+// Un BORRADOR es una cotización armada pero no enviada al cliente, así que no es señal de interés.
+const ESTADOS_COTIZACION_ENVIADA = ['ENVIADA', 'ACEPTADA', 'RECHAZADA']
+const esCotizacionEnviada = (estado) => ESTADOS_COTIZACION_ENVIADA.includes(estado)
+
 // Llamadas de Marcela (IA) que cuentan como interés aunque la etapa no cambie. Misma regla que el SQL de jobs/rrssCapi.js.
 // Con campo estructurado (actividades.categoria): interesado | reunion_agendada y fuente reglas | ia (NUNCA 'respaldo',
 // que es "Groq falló → interesado por defecto"). Llamadas antiguas sin campo: regex sobre "Categoría: 👍 Interesado" en la descripción.
@@ -136,6 +141,6 @@ async function enviarEventos(eventos, { testEventCode = null } = {}) {
   }
 }
 
-module.exports = { VENTANA_DIAS, LOTE, ETAPAS_INTERES, EVENTOS, ORDEN_EVENTOS, CATEGORIAS_LLAMADA_INTERES, ETIQUETAS_LLAMADA_INTERES, esLlamadaInteres, configCapi, capiDisponible,
+module.exports = { VENTANA_DIAS, LOTE, ETAPAS_INTERES, ESTADOS_COTIZACION_ENVIADA, esCotizacionEnviada, EVENTOS, ORDEN_EVENTOS, CATEGORIAS_LLAMADA_INTERES, ETIQUETAS_LLAMADA_INTERES, esLlamadaInteres, configCapi, capiDisponible,
   normalizarEmail, normalizarTelefono, hashEmail, hashTelefono, etapaDeNota, esEtapaInteres, eventId, enVentana,
   armarEvento, serializarEventos, enviarEventos }
