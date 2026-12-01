@@ -3,7 +3,7 @@ const assert = require('node:assert')
 const crypto = require('crypto')
 const {
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento,
-  variablesInicio, datosRecolectados, textoActividad, etapaTrasLlamada, necesitaSeguimiento, proximoSeguimiento,
+  variablesInicio, datosRecolectados, textoActividad, etapaTrasLlamada, contextoPrevio, necesitaSeguimiento, proximoSeguimiento,
 } = require('../src/lib/voz')
 
 // Agente de voz Lucía (ElevenLabs) — /api/public/voz/*
@@ -60,7 +60,7 @@ test('variablesInicio: nombre_completo capitalizado desde el CRM', () => {
 
 test('variablesInicio: desconocido trae todas las variables (vacías)', () => {
   const v = variablesInicio({})
-  assert.deepStrictEqual(Object.keys(v).sort(), ['cliente_conocido', 'interes_previo', 'nombre_cliente', 'nombre_completo', 'primer_mensaje'])
+  assert.deepStrictEqual(Object.keys(v).sort(), ['cliente_conocido', 'contexto_previo', 'interes_previo', 'nombre_cliente', 'nombre_completo', 'primer_mensaje'])
   assert.match(v.primer_mensaje, /¿Con quién tengo el gusto\?/)
   assert.strictEqual(v.nombre_cliente, '')
 })
@@ -169,4 +169,20 @@ test('telefonosCandidatos: WhatsApp entrante (ID de Meta y número propio se ign
   assert.deepStrictEqual(telefonosCandidatos({ called_number: '+56233857509', caller_id: '+56976417336' }).map(x => x.norm), ['976417336'])
   // BSUID de WhatsApp no es teléfono
   assert.deepStrictEqual(telefonosCandidatos({ caller_id: 'US.13491208655302741918' }), [])
+})
+
+test('variablesInicio: WhatsApp entrante sin saludo enlatado y con contexto', () => {
+  const v = variablesInicio({ contacto: { nombre: 'ALEJANDRO' }, rol: 'entrante', canal: 'whatsapp', contexto: 'Resumen: quiere bodega en La Florida' })
+  assert.strictEqual(v.primer_mensaje, '')
+  assert.strictEqual(v.contexto_previo, 'Resumen: quiere bodega en La Florida')
+  // por teléfono sí saluda
+  assert.match(variablesInicio({ contacto: { nombre: 'ALEJANDRO' }, rol: 'entrante' }).primer_mensaje, /^¡Hola, Alejandro!/)
+})
+
+test('contextoPrevio: resume la actividad anterior', () => {
+  const d = '💬 Chat de WhatsApp con Marcela (IA) · 🔁 Llamar de nuevo\nCategoría: 🔁 Llamar de nuevo — pidió que le escriban mañana\nResumen: Quiere bodega en La Florida.\nComuna de interés: La Florida · Interés: bodega\n[ElevenLabs c1]'
+  const c = contextoPrevio(d)
+  assert.match(c, /^Resumen: Quiere bodega en La Florida\./)
+  assert.match(c, /Comuna de interés: La Florida/)
+  assert.match(c, /Resultado: 🔁 Llamar de nuevo/)
 })

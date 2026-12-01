@@ -49,6 +49,7 @@ function cuerpoPlantilla({ contacto, lead }) {
     // primer_mensaje vacío: el saludo ya lo dio la plantilla.
     conversation_initiation_client_data: {
       dynamic_variables: {
+        contexto_previo: '',
         primer_mensaje: '',
         nombre_cliente: primerNombre(contacto?.nombre),
         nombre_completo: completo,

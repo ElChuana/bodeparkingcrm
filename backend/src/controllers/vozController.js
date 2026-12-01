@@ -12,7 +12,7 @@ const prisma = require('../lib/prisma')
 const { notificarLead } = require('../lib/notifications')
 const { VOZ_API_KEY_NOMBRE, VENDEDOR_FALLBACK_ID } = require('../config')
 const {
-  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento, esWhatsApp,
+  verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento, esWhatsApp, pareceTelefono, contextoPrevio,
   variablesInicio, datosRecolectados, textoActividad,
   etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento,
 } = require('../lib/voz')
@@ -65,10 +65,22 @@ const soloKeyVoz = (req, res, next) => {
 // Responde solo el primer nombre y el tipo de unidad de interés: nada más.
 const inicio = async (req, res) => {
   try {
-    const encontrado = await buscarPorTelefonos(telefonosCandidatos(req.body || {}))
+    const body = req.body || {}
+    const encontrado = await buscarPorTelefonos(telefonosCandidatos(body))
+    // En WhatsApp `called_number` es el ID de Meta, no un teléfono
+    const canal = pareceTelefono(body.called_number) ? 'telefono' : 'whatsapp'
+    // Última conversación con Marcela (7 días) para que siga desde ahí
+    let contexto = ''
+    if (encontrado?.lead) {
+      const ult = await prisma.actividad.findFirst({
+        where: { leadId: encontrado.lead.id, resultado: 'CONTESTO', descripcion: { contains: '[ElevenLabs ' }, fecha: { gte: new Date(Date.now() - 7 * 24 * 3600_000) } },
+        orderBy: { fecha: 'desc' }, select: { descripcion: true },
+      })
+      contexto = contextoPrevio(ult?.descripcion)
+    }
     res.json({
       type: 'conversation_initiation_client_data',
-      dynamic_variables: variablesInicio(encontrado || {}),
+      dynamic_variables: variablesInicio({ ...(encontrado || {}), canal, contexto }),
     })
   } catch (err) {
     console.error('[Voz inicio]', err)

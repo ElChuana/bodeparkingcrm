@@ -86,7 +86,7 @@ function telefonosDelEvento(evento) {
 const NOMBRE_AGENTE = process.env.VOZ_NOMBRE_AGENTE || 'Marcela'
 const PRESENTACION = `te habla ${NOMBRE_AGENTE}, asesora de BodeParking.`
 
-function variablesInicio({ contacto, lead, rol }) {
+function variablesInicio({ contacto, lead, rol, canal = 'telefono', contexto = '' }) {
   // Primer nombre en formato "Alejandro" (muchos contactos vienen en MAYÚSCULAS)
   const crudo = (contacto?.nombre || '').trim().split(/\s+/)[0] || ''
   const nombre = crudo ? crudo.charAt(0).toUpperCase() + crudo.slice(1).toLowerCase() : ''
@@ -111,7 +111,12 @@ function variablesInicio({ contacto, lead, rol }) {
   const completo = [contacto?.nombre, contacto?.apellido].filter(Boolean).join(' ').trim()
     .toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase())
 
+  // WhatsApp entrante: el cliente ya escribió; Marcela responde a su mensaje
+  // (sin saludo enlatado) y, si hubo conversación reciente, sigue desde ahí.
+  if (canal === 'whatsapp') primer = ''
+
   return {
+    contexto_previo: contexto || '',
     primer_mensaje: primer,
     nombre_cliente: nombre,
     nombre_completo: completo,
@@ -286,7 +291,17 @@ const ETIQUETA_RESULTADO = {
   sin_respuesta: 'no contestó',
 }
 
+// Resumen de la última conversación con Marcela (para no repetir preguntas)
+function contextoPrevio(descripcion) {
+  const d = String(descripcion || '')
+  const cat = d.match(/Categoría:\s*([^\n]+)/)?.[1]?.trim()
+  const res = d.match(/Resumen:\s*([^\n]+)/)?.[1]?.trim()
+  const datos = d.split('\n').find(l => /^(Nombre|Comuna de interés|Interés|Presupuesto|Forma de pago|Reunión):/.test(l))
+  return [res && `Resumen: ${res}`, datos, cat && `Resultado: ${cat}`].filter(Boolean).join(' · ').slice(0, 900)
+}
+
 module.exports = {
+  contextoPrevio,
   etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento, ETAPA_POR_INTENTO,
   verificarFirmaElevenLabs, telefonosCandidatos, telefonosDelEvento, pareceTelefono, formatoTelefono, esWhatsApp,
   variablesInicio, datosRecolectados, contesto, textoActividad,
