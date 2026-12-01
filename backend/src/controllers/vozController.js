@@ -159,7 +159,14 @@ const rellamada = async (req, res) => {
 // LLAMADA futura en el calendario del vendedor asignado (o Felix). Idempotente por conversación.
 async function crearSeguimientoVendedor({ lead, contacto }, clasif, convId) {
   const marca = `[seguimiento ${convId || 's/id'}]`
-  const ya = await prisma.actividad.findFirst({ where: { leadId: lead.id, descripcion: { contains: marca } }, select: { id: true } })
+  // Una sola tarea pendiente por lead: si ya hay una "Llamar al cliente" futura, no se duplica
+  const ya = await prisma.actividad.findFirst({
+    where: { leadId: lead.id, OR: [
+      { descripcion: { contains: marca } },
+      { descripcion: { startsWith: '📞 Llamar al cliente' }, fecha: { gte: new Date() } },
+    ] },
+    select: { id: true },
+  })
   if (ya) return
   const responsable = lead.vendedorId || VENDEDOR_FALLBACK_ID
   const fecha = proximoSeguimiento()
@@ -198,7 +205,7 @@ async function moverEtapaPorLlamada(lead, mov, motivoTxt) {
   await prisma.interaccion.create({
     data: {
       leadId: lead.id, tipo: 'NOTA',
-      descripcion: `Etapa cambiada: ${lead.etapa} → ${mov.etapa}. Motivo: llamada de Marcela (IA) — ${motivoTxt}`,
+      descripcion: `Etapa cambiada: ${lead.etapa} → ${mov.etapa}. Motivo: Marcela (IA) — ${motivoTxt}`,
     },
   })
 }
