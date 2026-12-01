@@ -186,7 +186,7 @@ async function reintentarNoContesta(limite = 3) {
   const INTENTO = { OR: [{ descripcion: { contains: MARCA } }, { descripcion: { contains: MARCA_MANUAL } }], fecha: { gte: desde } }
   const candidatos = await prisma.lead.findMany({
     // Contacto inicial / Recontacto 2 = van en el ciclo de 3; No contesta = leads de antes del cambio
-    where: { etapa: { in: ['NO_CONTESTA', 'CONTACTO_INICIAL', 'RECONTACTO_2'] }, interacciones: { some: INTENTO } },
+    where: { etapa: { in: ['NO_CONTESTA', 'CONTACTO_INICIAL', 'RECONTACTO_2'] }, interacciones: { some: INTENTO } }, // tras el 3º sin respuesta queda PERDIDO
     select: {
       id: true, etapa: true, contacto: { select: { telefono: true } },
       interacciones: { where: INTENTO, orderBy: { fecha: 'asc' }, select: { fecha: true } },
@@ -202,7 +202,7 @@ async function reintentarNoContesta(limite = 3) {
     const ultimo = l.interacciones[intentos - 1].fecha
     const siguiente = intentos + 1
     // Si alguien movió el lead a otra etapa del ciclo, se respeta (p.ej. Contacto inicial tras conversar)
-    const esperada = ['CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3'][intentos - 1]
+    const esperada = ['CONTACTO_INICIAL', 'RECONTACTO_2'][intentos - 1]
     if (l.etapa !== 'NO_CONTESTA' && l.etapa !== esperada) continue
     if (Date.now() - ultimo.getTime() < ESPERA_INTENTO[siguiente]) continue
     // ¿Conversó con Marcela o la gestionó un vendedor desde el primer intento?

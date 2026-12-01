@@ -175,17 +175,22 @@ function textoActividad(evento, clasif = null) {
 // NO_CONTESTA). Un PERDIDO solo revive si mostró interés. Lo que ya está más
 // avanzado (contacto, visita, negociación…) no se toca.
 const TEMPRANAS = ['NUEVO', 'REACTIVADO', 'NO_CONTESTA']
-// Etapa según el intento sin respuesta: 1 → Contacto inicial, 2 → Recontacto 2, 3 → Recontacto 3
-const ETAPA_POR_INTENTO = ['CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3']
-const CICLO = [...TEMPRANAS, ...ETAPA_POR_INTENTO] // etapas que Marcela puede mover
+// Etapa según el intento sin respuesta: 1 → Contacto inicial, 2 → Recontacto 2,
+// 3 → Perdido (motivo: no contesta). Decisión de gerencia 1-dic-2026.
+const ETAPA_POR_INTENTO = ['CONTACTO_INICIAL', 'RECONTACTO_2']
+const MAX_INTENTOS_LLAMADA = 3
+const CICLO = [...TEMPRANAS, 'CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3'] // etapas que Marcela puede mover
 
 function etapaTrasLlamada(etapa, resultado, intento = 1) {
   const temprana = TEMPRANAS.includes(etapa)
   const enCiclo = CICLO.includes(etapa)
   switch (resultado) {
     case 'sin_respuesta': {
+      const n = Math.max(1, intento)
+      if (n >= MAX_INTENTOS_LLAMADA) {
+        return enCiclo ? { etapa: 'PERDIDO', motivoPerdidaCat: 'NO_CONTESTA', nota: `No contestó ${MAX_INTENTOS_LLAMADA} llamadas de Marcela (IA)` } : null
+      }
       // Avanza según el intento; nunca retrocede (si ya está más adelante, no se mueve)
-      const n = Math.min(Math.max(1, intento), ETAPA_POR_INTENTO.length)
       const destino = ETAPA_POR_INTENTO[n - 1]
       if (temprana) return { etapa: destino }
       const actual = ETAPA_POR_INTENTO.indexOf(etapa)

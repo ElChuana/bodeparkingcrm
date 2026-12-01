@@ -147,14 +147,14 @@ test('proximoSeguimiento: en horario +1 h; tarde/fin de semana → día hábil 1
   assert.strictEqual(proximoSeguimiento(new Date('2026-11-30T10:30:00Z')).toISOString(), '2026-11-30T12:00:00.000Z')
 })
 
-test('etapaTrasLlamada: sin respuesta avanza Contacto inicial → Recontacto 2 → Recontacto 3', () => {
+test('etapaTrasLlamada: sin respuesta avanza Contacto inicial → Recontacto 2 → Perdido', () => {
   assert.deepStrictEqual(etapaTrasLlamada('CONTACTO_INICIAL', 'sin_respuesta', 2), { etapa: 'RECONTACTO_2' })
-  assert.deepStrictEqual(etapaTrasLlamada('RECONTACTO_2', 'sin_respuesta', 3), { etapa: 'RECONTACTO_3' })
-  assert.deepStrictEqual(etapaTrasLlamada('NUEVO', 'sin_respuesta', 3), { etapa: 'RECONTACTO_3' })
-  // nunca retrocede ni pasa de 3
-  assert.strictEqual(etapaTrasLlamada('RECONTACTO_3', 'sin_respuesta', 4), null)
+  const perdido = { etapa: 'PERDIDO', motivoPerdidaCat: 'NO_CONTESTA', nota: 'No contestó 3 llamadas de Marcela (IA)' }
+  assert.deepStrictEqual(etapaTrasLlamada('RECONTACTO_2', 'sin_respuesta', 3), perdido)
+  assert.deepStrictEqual(etapaTrasLlamada('RECONTACTO_3', 'sin_respuesta', 3), perdido)
+  // nunca retrocede
   assert.strictEqual(etapaTrasLlamada('RECONTACTO_2', 'sin_respuesta', 1), null)
-  assert.strictEqual(etapaTrasLlamada('COTIZACION_ENVIADA', 'sin_respuesta', 2), null)
+  assert.strictEqual(etapaTrasLlamada('COTIZACION_ENVIADA', 'sin_respuesta', 3), null)
   // un recontacto que dice que no → Perdido
   assert.deepStrictEqual(etapaTrasLlamada('RECONTACTO_2', 'no_interesado', 2), { etapa: 'PERDIDO', motivoPerdidaCat: 'PERDIO_INTERES' })
 })
