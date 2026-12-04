@@ -162,13 +162,13 @@ async function agregarDatosVendedor(vendedorId) {
     take: 50
   })
 
-  // Solo para JEFE_VENTAS: leads sin vendedor asignado en NUEVO/NO_CONTESTA recientes
+  // Solo para JEFE_VENTAS: leads sin vendedor asignado en NUEVO/NO_CONTESTA/NO_GUSTO_IA recientes
   let leadsSinAsignar = []
   if (vendedor.rol === 'JEFE_VENTAS' || vendedor.rol === 'GERENTE') {
     leadsSinAsignar = await prisma.lead.findMany({
       where: {
         vendedorId: null,
-        etapa: { in: ['NUEVO', 'NO_CONTESTA'] },
+        etapa: { in: ['NUEVO', 'NO_CONTESTA', 'NO_GUSTO_IA'] },
         creadoEn: { gte: hace30dias }
       },
       include: {

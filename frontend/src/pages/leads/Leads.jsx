@@ -661,7 +661,7 @@ function ModalAsignarMasivo({ open, onClose, selectedIds, vendedores, onSuccess 
   const asignar = useMutation({
     mutationFn: (data) => api.post('/leads/asignar-masivo', { leadIds: selectedIds, ...data }),
     onSuccess: (res) => {
-      message.success(`${res.data.actualizados} lead(s) asignados correctamente`)
+      message.success(`${res.data.actualizados} lead(s) asignados correctamente${res.data.tareas ? ` · ${res.data.tareas} tarea(s) de llamada creadas (No gustó IA)` : ''}`)
       qc.invalidateQueries({ queryKey: ['leads'] })
       qc.invalidateQueries({ queryKey: ['leads-kanban'] })
       form.resetFields()

@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma')
 const { notificarLead } = require('../lib/notifications')
 const { vincularCampana } = require('../lib/campanas')
 const { filtroAcceso } = require('../lib/acceso')
+const { tareasAlAsignar } = require('../lib/noGustoIA')
 
 // Búsqueda por nombre, apellido, email o teléfono (case-insensitive)
 const buscarContactoIds = async (search) => {
@@ -18,13 +19,13 @@ const buscarContactoIds = async (search) => {
 
 // Etapas en orden para el pipeline
 const ORDEN_ETAPAS = [
-  'NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3', 'RECONTACTO_4', 'COTIZACION_ENVIADA', 'INTERESADO',
+  'NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'NO_GUSTO_IA', 'CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3', 'RECONTACTO_4', 'COTIZACION_ENVIADA', 'INTERESADO',
   'VISITA_AGENDADA', 'VISITA_REALIZADA', 'SEGUIMIENTO_POST_VISITA',
   'NEGOCIACION', 'RESERVA', 'PROMESA', 'ESCRITURA', 'ENTREGA', 'POSTVENTA', 'PERDIDO'
 ]
 
 const ETAPA_LABEL = {
-  NUEVO: 'Nuevo', REACTIVADO: 'Reactivado', NO_CONTESTA: 'No contesta',
+  NUEVO: 'Nuevo', REACTIVADO: 'Reactivado', NO_CONTESTA: 'No contesta', NO_GUSTO_IA: 'No gustó IA',
   CONTACTO_INICIAL: 'Contacto inicial', RECONTACTO_2: 'Recontacto 2', RECONTACTO_3: 'Recontacto 3', RECONTACTO_4: 'Recontacto 4',
   COTIZACION_ENVIADA: 'Cotización enviada', INTERESADO: 'Interesado',
   VISITA_AGENDADA: 'Visita agendada',
@@ -289,6 +290,7 @@ const actualizar = async (req, res) => {
       select: { id: true }
     })
     if (!existente) return res.status(404).json({ error: 'Lead no encontrado.' })
+    const vendedorAntes = (await prisma.lead.findUnique({ where: { id: Number(id) }, select: { vendedorId: true } }))?.vendedorId
 
     const lead = await prisma.lead.update({
       where: { id: Number(id) },
@@ -302,6 +304,7 @@ const actualizar = async (req, res) => {
         campanaId: campana !== undefined ? await vincularCampana(campana) : undefined,
       }
     })
+    if (lead.vendedorId && lead.vendedorId !== vendedorAntes) await tareasAlAsignar([lead.id], lead.vendedorId)
     res.json(lead)
   } catch (err) {
     if (err.code === 'P2025') return res.status(404).json({ error: 'Lead no encontrado.' })
@@ -443,8 +446,10 @@ const asignarMasivo = async (req, res) => {
       where: { id: { in: leadIds.map(Number) } },
       data
     })
+    // Leads "No gustó IA": el vendedor asignado recibe la tarea de llamarlos
+    const tareas = await tareasAlAsignar(leadIds, vendedorId)
 
-    res.json({ actualizados: count })
+    res.json({ actualizados: count, tareas })
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Error al asignar leads.' })

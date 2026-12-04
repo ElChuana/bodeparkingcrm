@@ -189,8 +189,14 @@ function textoActividad(evento, clasif = null) {
   if (!habla && esWhatsApp(evento)) {
     return { resultado: 'NO_CONTESTO', tipo: 'WHATSAPP', descripcion: `💬 Marcela (IA) escribió por WhatsApp y no hubo respuesta. ${marca}` }
   }
-  // Contestó el teléfono pero no dijo nada (colgó en el saludo o buzón de voz):
-  // en el Kanban cuenta como "no contesta", pero la actividad lo distingue.
+  // Contestó el teléfono y cortó sin decir nada: le cortó a la IA (Kanban: "No gustó IA")
+  if (!habla && clasif?.categoria === 'corto_ia') {
+    return {
+      resultado: 'CONTESTO',
+      descripcion: `🤖 Marcela (IA) llamó: contestó y cortó sin hablar${dur ? ` (${dur})` : ''} · ${etiquetaCategoria('corto_ia')}\nCategoría: ${etiquetaCategoria('corto_ia')} — contestó y cortó apenas escuchó a la asesora virtual\n${marca}`,
+    }
+  }
+  // Nadie habló y no es "cortó a la IA" (p. ej. buzón de voz): cuenta como no contesta.
   if (!habla) {
     return { resultado: 'NO_CONTESTO', descripcion: `🤖 Marcela (IA) llamó: contestó y colgó sin hablar${dur ? ` (${dur})` : ''}. ${marca}` }
   }
@@ -241,6 +247,10 @@ function etapaTrasLlamada(etapa, resultado, intento = 1) {
       const actual = ETAPA_POR_INTENTO.indexOf(etapa)
       return actual >= 0 && actual < n - 1 ? { etapa: destino } : null
     }
+    case 'corto_ia':
+      // Contestó y le cortó a la IA: sale del ciclo de Marcela, lo llama una persona.
+      // Un PERDIDO automático (no contestó antes) también vuelve: ahora sabemos que el número es suyo.
+      return (enCiclo || etapa === 'PERDIDO') ? { etapa: 'NO_GUSTO_IA' } : null
     case 'interesado':
     case 'rellamar':
       return (temprana || etapa === 'PERDIDO') ? { etapa: 'CONTACTO_INICIAL' } : null
@@ -290,7 +300,7 @@ function proximoSeguimiento(ahora = new Date()) {
 const ETIQUETA_RESULTADO = {
   reunion_agendada: 'agendó reunión', rellamar: 'pidió que lo llamen otro día', interesado: 'conversó / interesado',
   no_interesado: 'no le interesa', no_contactar: 'pidió no ser contactado', numero_equivocado: 'número equivocado',
-  sin_respuesta: 'no contestó',
+  sin_respuesta: 'no contestó', corto_ia: 'contestó y le cortó a la IA',
 }
 
 // Resumen de la última conversación con Marcela (para no repetir preguntas)

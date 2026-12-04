@@ -5,9 +5,21 @@ const { categoriaPorReglas, transcripcionTexto } = require('../src/lib/clasifica
 // Clasificación de llamadas de Marcela por reglas (sin IA)
 const turno = (role, message, extra = {}) => ({ role, message, ...extra })
 
-test('reglas: falla o nadie habló → sin_respuesta', () => {
+test('reglas: falla, buzón o chat sin respuesta → sin_respuesta', () => {
   assert.strictEqual(categoriaPorReglas({ type: 'call_initiation_failure', data: {} }), 'sin_respuesta')
-  assert.strictEqual(categoriaPorReglas({ type: 'post_call_transcription', data: { transcript: [turno('agent', 'Hola')] } }), 'sin_respuesta')
+  // buzón de voz: Marcela llamó voicemail_detection (aunque el buzón "hable")
+  const buzon = { type: 'post_call_transcription', data: { transcript: [
+    turno('user', 'Para editar, marque 1'), turno('agent', null, { tool_calls: [{ tool_name: 'voicemail_detection' }] }),
+  ], metadata: { termination_reason: 'voicemail_detection tool was called.' } } }
+  assert.strictEqual(categoriaPorReglas(buzon), 'sin_respuesta')
+  // WhatsApp sin respuesta no es "cortó a la IA"
+  const chat = { type: 'post_call_transcription', data: { transcript: [turno('agent', 'Hola')], metadata: { whatsapp: { direction: 'outbound' } } } }
+  assert.strictEqual(categoriaPorReglas(chat), 'sin_respuesta')
+})
+
+test('reglas: contestó la llamada y cortó sin hablar → corto_ia', () => {
+  const ev = { type: 'post_call_transcription', data: { transcript: [turno('agent', 'Hola, te habla Marcela')], metadata: { call_duration_secs: 9, termination_reason: 'Client disconnected: 1000' } } }
+  assert.strictEqual(categoriaPorReglas(ev), 'corto_ia')
 })
 
 test('reglas: herramienta exitosa define la categoría', () => {

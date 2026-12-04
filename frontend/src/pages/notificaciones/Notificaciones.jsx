@@ -11,6 +11,7 @@ import { TIPOS_ALERTAS, TIPOS_ACTIVIDAD, cfgTipo, rutaDeNotificacion } from '../
 const { Text, Title } = Typography
 
 const ETAPA_COLOR = {
+  NO_GUSTO_IA:             'gold',
   CONTACTO_INICIAL:        'blue',
   RECONTACTO_2:            'blue',
   RECONTACTO_3:            'blue',

@@ -184,11 +184,11 @@ function clasificarEstado(estado) {
 // ─── Etapas ───────────────────────────────────────────────────────
 // Orden del pipeline comercial (PERDIDO queda fuera: no es una etapa "avanzada").
 const PIPELINE = [
-  'NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3', 'RECONTACTO_4', 'COTIZACION_ENVIADA', 'INTERESADO',
+  'NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'NO_GUSTO_IA', 'CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3', 'RECONTACTO_4', 'COTIZACION_ENVIADA', 'INTERESADO',
   'VISITA_AGENDADA', 'VISITA_REALIZADA', 'SEGUIMIENTO_POST_VISITA', 'NEGOCIACION',
   'RESERVA', 'PROMESA', 'ESCRITURA', 'ENTREGA', 'POSTVENTA',
 ]
-const ETAPAS_FRIAS = ['PERDIDO', 'NO_CONTESTA']
+const ETAPAS_FRIAS = ['PERDIDO', 'NO_CONTESTA', 'NO_GUSTO_IA']
 
 // Etapa del lead después de agendar. Un lead ya avanzado (NEGOCIACION, RESERVA,
 // PROMESA…) que agenda otra reunión NO debe retroceder a VISITA_AGENDADA.

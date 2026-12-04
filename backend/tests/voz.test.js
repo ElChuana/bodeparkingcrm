@@ -97,6 +97,24 @@ test('textoActividad: transcripción contestada con categoría del CRM', () => {
   assert.match(r.descripcion, /\[ElevenLabs conv_123\]$/)
 })
 
+test('textoActividad: contestó y cortó a la IA', () => {
+  const r = textoActividad({ type: 'post_call_transcription', data: { conversation_id: 'c7', transcript: [{ role: 'agent', message: 'Hola' }], metadata: { call_duration_secs: 9 } } }, { categoria: 'corto_ia' })
+  assert.strictEqual(r.resultado, 'CONTESTO')
+  assert.match(r.descripcion, /contestó y cortó sin hablar \(9 s\)/)
+  assert.match(r.descripcion, /Categoría: 🙅 Cortó a la IA/)
+  assert.match(r.descripcion, /\[ElevenLabs c7\]/)
+})
+
+test('etapaTrasLlamada: corto_ia → NO_GUSTO_IA desde el ciclo de Marcela; etapas avanzadas no se tocan', () => {
+  for (const e of ['NUEVO', 'REACTIVADO', 'NO_CONTESTA', 'CONTACTO_INICIAL', 'RECONTACTO_2', 'RECONTACTO_3', 'PERDIDO']) {
+    assert.deepStrictEqual(etapaTrasLlamada(e, 'corto_ia', 2), { etapa: 'NO_GUSTO_IA' })
+  }
+  for (const e of ['COTIZACION_ENVIADA', 'VISITA_AGENDADA', 'NEGOCIACION', 'NO_GUSTO_IA']) {
+    assert.strictEqual(etapaTrasLlamada(e, 'corto_ia', 1), null)
+  }
+  assert.strictEqual(necesitaSeguimiento('corto_ia', false), false) // la tarea se crea al asignar, no antes
+})
+
 test('textoActividad: contestó pero no habló', () => {
   const r = textoActividad({ type: 'post_call_transcription', data: { conversation_id: 'c8', transcript: [{ role: 'agent', message: 'Hola' }], metadata: { call_duration_secs: 13 } } })
   assert.strictEqual(r.resultado, 'NO_CONTESTO')

@@ -16,7 +16,7 @@ const { Title, Text, Paragraph } = Typography
 
 const COLOR_CAT = {
   reunion_agendada: 'purple', rellamar: 'blue', interesado: 'green',
-  no_interesado: 'orange', no_contactar: 'red', numero_equivocado: 'volcano', sin_respuesta: 'default',
+  no_interesado: 'orange', no_contactar: 'red', numero_equivocado: 'volcano', corto_ia: 'gold', sin_respuesta: 'default',
 }
 const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
 const dur = (s) => (s == null ? '—' : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`)

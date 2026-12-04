@@ -15,6 +15,7 @@ const ETAPA_CONFIG = {
   NUEVO:              { label: 'Nuevo',             color: 'blue' },
   REACTIVADO:         { label: 'Reactivado',        color: 'magenta' },
   NO_CONTESTA:        { label: 'No contesta',        color: 'orange' },
+  NO_GUSTO_IA:        { label: 'No gustó IA',        color: 'gold' },
   CONTACTO_INICIAL:   { label: 'Contacto inicial',   color: 'cyan' },
   RECONTACTO_2:       { label: 'Recontacto 2',       color: 'blue' },
   RECONTACTO_3:       { label: 'Recontacto 3',       color: 'blue' },
@@ -41,6 +42,7 @@ const ORIGEN_OPCIONES = [
 const QUICK_FILTERS = [
   { key: 'nuevos',       label: 'Nuevos sin asignar', etapa: 'NUEVO',       soloSinAsignar: true },
   { key: 'no_contesta',  label: 'No contesta',         etapa: 'NO_CONTESTA', soloSinAsignar: false },
+  { key: 'no_gusto_ia',  label: 'No gustó IA',         etapa: 'NO_GUSTO_IA', soloSinAsignar: false },
   { key: 'perdidos',     label: 'Perdidos',            etapa: 'PERDIDO',     soloSinAsignar: false },
   { key: 'todos',        label: 'Todos',               etapa: null,          soloSinAsignar: false },
 ]
@@ -106,7 +108,7 @@ export default function CentroAsignacion() {
     mutationFn: ({ leadIds, vendedorId }) =>
       api.post('/leads/asignar-masivo', { leadIds, vendedorId }).then(r => r.data),
     onSuccess: (data) => {
-      message.success(`${data.actualizados} lead(s) asignado(s)`)
+      message.success(`${data.actualizados} lead(s) asignado(s)${data.tareas ? ` · ${data.tareas} tarea(s) de llamada creadas` : ''}`)
       setSelectedRowKeys([])
       setVendedorSeleccionado(null)
       qc.invalidateQueries({ queryKey: ['leads-asignacion'] })
