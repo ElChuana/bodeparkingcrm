@@ -21,6 +21,7 @@ const { webhookWebinar } = require('./publicController')
 const { vincularCampana } = require('../lib/campanas')
 const { clasificarLlamada } = require('../lib/clasificarLlamada')
 const { enviarPrimerContacto } = require('../lib/whatsapp')
+const { motivoRechazo, diasDisponibles, diasOcupados, asegurarFeriados } = require('../lib/agendaReuniones')
 
 const CAMPANA_VOZ = 'Llamada IA Marcela'
 
@@ -97,10 +98,11 @@ const inicio = async (req, res) => {
 // Si el teléfono existe, se mandan el nombre y el correo tal como están en el CRM.
 const agendar = async (req, res) => {
   const body = { ...(req.body || {}), estado: 'agenda' }
+  let encontrado = null
   try {
     // telefono = system__called_number (cliente en llamadas salientes); telefono_entrante =
     // system__caller_id (cliente en llamadas entrantes y en WhatsApp)
-    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante }))
+    encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante }))
     if (encontrado?.contacto) {
       const c = encontrado.contacto
       body.nombre = `${c.nombre || ''} ${c.apellido || ''}`.trim() || body.nombre
@@ -114,8 +116,56 @@ const agendar = async (req, res) => {
   const cand = telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante })
   if (!cand.some(c => String(body.telefono || '').replace(/\D/g, '').endsWith(c.norm))) body.telefono = cand[0]?.crudo || null
   delete body.telefono_entrante
+
+  // Reglas de agenda (lib/agendaReuniones): 1 reunión por día por vendedor,
+  // 2 h de anticipación, sin feriados ni fines de semana. Si no se puede,
+  // responde ok:false con los próximos días libres para que Marcela los ofrezca.
+  const fechaHora = parsearFechaHoraCita(body)
+  if (!fechaHora) return res.json({ ok: false, error: 'inicio debe venir como AAAA-MM-DDTHH:MM (hora de Chile).' })
+  try {
+    const ahora = new Date()
+    await asegurarFeriados(ahora)
+    const vendedorId = encontrado?.lead?.vendedorId || VENDEDOR_FALLBACK_ID
+    const ocupados = await diasOcupados(vendedorId, ahora, encontrado?.lead?.id)
+    const rechazo = motivoRechazo(fechaHora, ahora, ocupados)
+    if (rechazo) {
+      return res.json({
+        ok: false, motivo: rechazo.codigo, error: rechazo.mensaje,
+        alternativas: diasDisponibles(ahora, ocupados, 3),
+        instruccion: 'No quedó agendada. Explícale el motivo y ofrécele dos de las alternativas.',
+      })
+    }
+  } catch (err) {
+    console.error('[Voz agendar] reglas de agenda:', err)
+  }
   req.body = body
   return webhookWebinar(req, res)
+}
+
+// ─── POST /api/public/voz/horarios ────────────────────────────────
+// Días en que Marcela puede ofrecer reunión (sin feriados, fines de semana ni
+// días en que el vendedor ya tiene reunión; hoy solo desde +2 h).
+// Body: telefono / telefono_entrante (para saber el vendedor del lead).
+const horarios = async (req, res) => {
+  const body = req.body || {}
+  try {
+    const ahora = new Date()
+    await asegurarFeriados(ahora)
+    let encontrado = null
+    try {
+      encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante }))
+    } catch { /* sin lead → vendedor de respaldo */ }
+    const vendedorId = encontrado?.lead?.vendedorId || VENDEDOR_FALLBACK_ID
+    const ocupados = await diasOcupados(vendedorId, ahora, encontrado?.lead?.id)
+    res.json({
+      ok: true,
+      dias: diasDisponibles(ahora, ocupados, 5),
+      reglas: 'Una reunión por día, de lunes a viernes entre 10:00 y 18:30, nunca en feriados, con al menos 2 horas de anticipación. Ofrece solo días de esta lista.',
+    })
+  } catch (err) {
+    console.error('[Voz horarios]', err)
+    res.status(500).json({ ok: false, error: 'No pude consultar la agenda.' })
+  }
 }
 
 // ─── POST /api/public/voz/rellamada ───────────────────────────────
@@ -343,4 +393,4 @@ const postLlamada = async (req, res) => {
   }
 }
 
-module.exports = { inicio, agendar, rellamada, postLlamada, soloKeyVoz, moverEtapaPorLlamada, crearSeguimientoVendedor }
+module.exports = { inicio, agendar, horarios, rellamada, postLlamada, soloKeyVoz, moverEtapaPorLlamada, crearSeguimientoVendedor }
