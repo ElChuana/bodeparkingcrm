@@ -16,6 +16,7 @@ import NotificacionesBadge from './NotificacionesBadge'
 import CalendarioWidget from './CalendarioWidget'
 import UFDisplay from './UFDisplay'
 import BuscadorUniversal from './BuscadorUniversal'
+import AsistenteChat from './AsistenteChat'
 
 const { Sider, Header, Content } = AntLayout
 
@@ -287,6 +288,7 @@ export default function Layout() {
         <Content style={{ padding: '24px', background: '#f0f4f8', minHeight: 'calc(100vh - 52px)' }}>
           <Outlet />
         </Content>
+        <AsistenteChat />
       </AntLayout>
     </AntLayout>
   )

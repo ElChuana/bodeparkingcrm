@@ -593,6 +593,17 @@
 
 ---
 
+### ASISTENTE IA DEL VENDEDOR — `/api/asistente` — dic 2026 (piloto Felix)
+- Chat con IA dentro del CRM: botón flotante 🤖 abajo a la derecha (`components/AsistenteChat.jsx`, montado en `Layout`). Solo lo ven los usuarios de `ASISTENTE_USUARIOS` (env, default `8,7` = Felix + Juan para probar); `GET /estado` responde `{habilitado}`
+- Motivo: Felix leía ~10% de las notificaciones (195 en 14 días) y de 62 leads calientes avisados solo 8 tuvieron acción. El chat le dice qué hacer y registra lo que cuenta
+- `lib/asistente.js`: el LLM nunca toca la BD, pide **herramientas** y el CRM las ejecuta con los permisos del usuario (`filtroAcceso`/`puedeAccederLead`):
+  - Lectura (al tiro): `mi_dia` (reuniones de hoy, reuniones pasadas sin resultado, tareas agendadas pendientes, leads calientes avisados en 7 días sin acción humana posterior), `buscar_lead`, `ver_lead` (incluye resúmenes de Marcela), `agenda`
+  - Escritura (**solo con botón Confirmar**): `registrar_llamada` (Actividad LLAMADA CONTESTO/NO_CONTESTO, opcional cierra la tarea), `registrar_resultado_reunion` (ASISTIO/NO_ASISTIO; pasa a VISITA_REALIZADA solo si asistió y sin retroceder), `crear_tarea`, `agregar_nota`, `completar_tarea` (resultado HECHO). Quedan como propuesta en memoria 30 min (`POST /confirmar {id, aceptar}`); solo la confirma su dueño y una vez
+  - No asigna, no borra, no toca precios ni descuentos
+- `lib/llmChat.js`: cliente OpenAI-compatible con tool calling, cambiable por env (`ASISTENTE_LLM_URL`, `ASISTENTE_LLM_MODEL` lista separada por comas, `ASISTENTE_LLM_KEY`). Default Groq gratis `qwen/qwen3.8-27b` → respaldo `openai/gpt-oss-20b` cuando se agota la cuota diaria. **No usa `gpt-oss-120b`** para no comerle la cuota a la clasificación de llamadas de Marcela (`lib/groq.js`). Groq gratis = 8K tokens/min por modelo y un turno usa ~7–8K → ~1 turno por minuto y unos 25–50 turnos/día; espera hasta 40 s si topa
+- Límite 60 mensajes/hora por usuario (controller). Log `[Asistente] usuario=… ms · tokens=…`
+- Historial solo en el navegador (`sessionStorage`), el backend es stateless (recibe los últimos 14 mensajes). Tests: `asistente.test.js`
+
 ### RRSS — marketing digital (Meta Ads) — nov 2026 (branch `rrss`, fase 1: datos)
 Informe didáctico de pauta/redes/web con embudo hasta la venta. Spec completa: `~/Documentos/bodeparking-rrss/spec-modulo-rrss.md`.
 **Regla de oro: el módulo solo escribe en sus tablas `rrss_*`. Nunca crea ni modifica leads ni contactos del CRM.**
