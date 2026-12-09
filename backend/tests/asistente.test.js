@@ -38,3 +38,14 @@ test('ver como: solo gerencia, y nunca a sí mismo', async () => {
   assert.equal(await usuarioParaSimular({ id: 7, rol: 'GERENTE' }, 7), null)
   assert.equal(await usuarioParaSimular({ id: 7, rol: 'GERENTE' }, null), null)
 })
+
+test('LLM: Groq queda de respaldo cuando el principal es otro proveedor', () => {
+  const { proveedores } = require('../src/lib/llmChat')
+  const antes = { ...process.env }
+  Object.assign(process.env, { ASISTENTE_LLM_URL: 'https://api.cloudflare.com/x/ai/v1/chat/completions', ASISTENTE_LLM_MODEL: '@cf/zai-org/glm-4.7-flash', ASISTENTE_LLM_KEY: 'a', GROQ_API_KEY: 'b' })
+  const p = proveedores()
+  assert.equal(p.length, 2)
+  assert.equal(p[0].modelos[0], '@cf/zai-org/glm-4.7-flash')
+  assert.match(p[1].nombre, /groq/)
+  for (const k of ['ASISTENTE_LLM_URL', 'ASISTENTE_LLM_MODEL', 'ASISTENTE_LLM_KEY', 'GROQ_API_KEY']) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k] }
+})

@@ -6,38 +6,54 @@
 //                        agota su cuota diaria se usa el siguiente. No se usa la 120b para no
 //                        comerle la cuota a la clasificación de llamadas de Marcela (lib/groq.js).
 //   ASISTENTE_LLM_KEY    default GROQ_API_KEY
+// Si el principal no es Groq, Groq queda de respaldo automático.
+// Producción (dic-2026): Cloudflare Workers AI @cf/zai-org/glm-4.7-flash (gratis
+// 10.000 neurons/día ≈ 140 preguntas; no entrena con los datos).
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-function config() {
-  return {
-    url: process.env.ASISTENTE_LLM_URL || 'https://api.groq.com/openai/v1/chat/completions',
-    modelos: String(process.env.ASISTENTE_LLM_MODEL || 'qwen/qwen3.8-27b,openai/gpt-oss-20b').split(',').map(m => m.trim()).filter(Boolean),
-    key: process.env.ASISTENTE_LLM_KEY || process.env.GROQ_API_KEY,
-  }
-}
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
+const GROQ_MODELOS = 'qwen/qwen3.8-27b,openai/gpt-oss-20b'
+const lista = (v) => String(v || '').split(',').map(m => m.trim()).filter(Boolean)
 
-/**
- * Una vuelta del modelo. Devuelve el `message` de la respuesta
- * ({ content, tool_calls? }) y el uso de tokens.
- */
+// Proveedores en orden. El principal sale de ASISTENTE_LLM_*; si no es Groq,
+// Groq queda de respaldo automático (más lento, pero gratis y ya configurado).
+function proveedores() {
+  const url = process.env.ASISTENTE_LLM_URL || GROQ_URL
+  const lista1 = [{ nombre: url.includes('groq.com') ? 'groq' : new URL(url).hostname, url,
+    modelos: lista(process.env.ASISTENTE_LLM_MODEL || GROQ_MODELOS), key: process.env.ASISTENTE_LLM_KEY || process.env.GROQ_API_KEY }]
+  if (!url.includes('groq.com') && process.env.GROQ_API_KEY) {
+    lista1.push({ nombre: 'groq (respaldo)', url: GROQ_URL, modelos: lista(GROQ_MODELOS), key: process.env.GROQ_API_KEY })
+  }
+  return lista1.filter(p => p.key && p.modelos.length)
+}
+const config = () => proveedores()[0] || {}
+
 // Modelos que agotaron su cuota diaria (se reintentan al día siguiente)
 const agotados = new Map()
 
+/**
+ * Una vuelta del modelo. Devuelve el `message` de la respuesta
+ * ({ content, tool_calls? }), el uso de tokens y qué modelo respondió.
+ * Recorre proveedores y modelos en orden: si uno falla (cuota, caída, error 5xx)
+ * pasa al siguiente. Errores de petición inválida (400) no se reintentan.
+ */
 async function chat({ messages, tools, temperature = 0.2, maxTokens = 1800 }) {
-  const { url, modelos, key } = config()
-  if (!key) throw new Error('Falta la API key del LLM (ASISTENTE_LLM_KEY o GROQ_API_KEY)')
+  const provs = proveedores()
+  if (!provs.length) throw new Error('Falta la API key del LLM (ASISTENTE_LLM_KEY o GROQ_API_KEY)')
   const hoy = new Date().toISOString().slice(0, 10)
-  const disponibles = modelos.filter(m => agotados.get(m) !== hoy)
   let ultimoError
-  for (const model of (disponibles.length ? disponibles : modelos)) {
-    try {
-      return await chatModelo({ url, model, key, messages, tools, temperature, maxTokens })
-    } catch (err) {
-      ultimoError = err
-      if (!err.limite) throw err
-      if (err.diario) agotados.set(model, hoy)
-      console.warn(`[LLM] ${model} sin cuota (${err.diario ? 'diaria' : 'por minuto'}), pruebo el siguiente`)
+  for (const prov of provs) {
+    const disponibles = prov.modelos.filter(m => agotados.get(m) !== hoy)
+    for (const model of (disponibles.length ? disponibles : prov.modelos)) {
+      try {
+        return await chatModelo({ url: prov.url, model, key: prov.key, messages, tools, temperature, maxTokens })
+      } catch (err) {
+        ultimoError = err
+        if (err.status === 400) throw err
+        if (err.diario) agotados.set(model, hoy)
+        console.warn(`[LLM] ${prov.nombre} ${model} falló (${err.message.slice(0, 120)}), pruebo el siguiente`)
+      }
     }
   }
   throw ultimoError
@@ -65,11 +81,11 @@ async function chatModelo({ url, model, key, messages, tools, temperature, maxTo
       await sleep(espera * 1000)
       continue
     }
-    if (!res.ok) throw new Error(`LLM ${res.status}: ${(await res.text()).slice(0, 300)}`)
+    if (!res.ok) throw Object.assign(new Error(`LLM ${res.status}: ${(await res.text()).slice(0, 300)}`), { status: res.status })
     const data = await res.json()
     return { message: data?.choices?.[0]?.message || {}, uso: data?.usage || null, model }
   }
   throw Object.assign(new Error('Límite de uso de la IA alcanzado; intenta en un rato.'), { limite: true })
 }
 
-module.exports = { chat, config }
+module.exports = { chat, config, proveedores }
