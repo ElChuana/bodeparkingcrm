@@ -24,7 +24,7 @@ function config() {
 // Modelos que agotaron su cuota diaria (se reintentan al día siguiente)
 const agotados = new Map()
 
-async function chat({ messages, tools, temperature = 0.2, maxTokens = 1200 }) {
+async function chat({ messages, tools, temperature = 0.2, maxTokens = 1800 }) {
   const { url, modelos, key } = config()
   if (!key) throw new Error('Falta la API key del LLM (ASISTENTE_LLM_KEY o GROQ_API_KEY)')
   const hoy = new Date().toISOString().slice(0, 10)
