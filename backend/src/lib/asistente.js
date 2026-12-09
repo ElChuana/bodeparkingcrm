@@ -11,6 +11,8 @@ const { desdeHoraChile } = require('./fechaChile')
 const { claveDia } = require('./agendaReuniones')
 const { PIPELINE } = require('./webinar')
 const { chat } = require('./llmChat')
+const { ufVigente } = require('./uf')
+const { calcularDescuentoPromocion } = require('./promociones')
 
 const TZ = 'America/Santiago'
 const MAX_VUELTAS = 6
@@ -151,6 +153,106 @@ async function agenda(usuario, { dias = 7 }) {
   }
 }
 
+// ─── Inventario: precios, disponibilidad y promociones ───────────
+// Nunca se exponen precioCostoUF ni precioMinimoUF (margen interno).
+const redUF = (n) => n == null ? null : Math.round(Number(n) * 100) / 100
+const pesos = (uf, valorUF) => (uf == null || !valorUF) ? null : Math.round(Number(uf) * valorUF)
+
+function promosVigentesWhere(ahora = new Date()) {
+  return {
+    activa: true,
+    AND: [
+      { OR: [{ fechaInicio: null }, { fechaInicio: { lte: ahora } }] },
+      { OR: [{ fechaFin: null }, { fechaFin: { gte: ahora } }] },
+    ],
+  }
+}
+
+function edificioWhere({ comuna, edificio, region }) {
+  return {
+    activo: true,
+    ...(region && { region: { contains: String(region), mode: 'insensitive' } }),
+    ...(comuna && { comuna: { contains: String(comuna), mode: 'insensitive' } }),
+    ...(edificio && { nombre: { contains: String(edificio), mode: 'insensitive' } }),
+  }
+}
+const tipoValido = (t) => ['BODEGA', 'ESTACIONAMIENTO'].includes(String(t || '').toUpperCase()) ? String(t).toUpperCase() : null
+
+async function consultarDisponibilidad(usuario, { tipo, comuna, edificio, region }) {
+  const t = tipoValido(tipo)
+  const grupos = await prisma.unidad.groupBy({
+    by: ['edificioId', 'tipo', 'estado'],
+    where: { ...(t && { tipo: t }), edificio: edificioWhere({ comuna, edificio, region }), estado: { in: ['DISPONIBLE', 'RESERVADO'] } },
+    _count: { _all: true }, _min: { m2: true, precioUF: true }, _max: { m2: true, precioUF: true },
+  })
+  const edifs = await prisma.edificio.findMany({ where: { id: { in: [...new Set(grupos.map(g => g.edificioId))] } }, select: { id: true, nombre: true, comuna: true, region: true, direccion: true } })
+  const valorUF = await ufVigente()
+  const porEdif = {}
+  for (const g of grupos) {
+    const e = edifs.find(x => x.id === g.edificioId)
+    if (!e) continue
+    const k = `${e.id}-${g.tipo}`
+    const fila = porEdif[k] ||= { edificio: e.nombre, comuna: e.comuna, region: e.region, direccion: e.direccion, tipo: g.tipo, disponibles: 0, reservadas: 0 }
+    if (g.estado === 'RESERVADO') { fila.reservadas += g._count._all; continue }
+    fila.disponibles += g._count._all
+    fila.m2 = `${g._min.m2 ?? '?'}–${g._max.m2 ?? '?'}`
+    fila.precio_uf = `${redUF(g._min.precioUF)}–${redUF(g._max.precioUF)}`
+    fila.precio_pesos = `${pesos(g._min.precioUF, valorUF)?.toLocaleString('es-CL') ?? '?'}–${pesos(g._max.precioUF, valorUF)?.toLocaleString('es-CL') ?? '?'}`
+  }
+  const promos = await prisma.promocion.findMany({ where: promosVigentesWhere(), select: { id: true, nombre: true, categoria: true, tipo: true, descripcion: true, fechaFin: true, _count: { select: { unidades: true } } }, take: 15 })
+  return {
+    uf_hoy: valorUF,
+    edificios: Object.values(porEdif).sort((a, b) => b.disponibles - a.disponibles),
+    promociones_vigentes: promos.map(p => ({ promocion_id: p.id, nombre: p.nombre, categoria: p.categoria, tipo: p.tipo, descripcion: corto(p.descripcion, 160), hasta: p.fechaFin ? txtFecha(p.fechaFin) : 'sin fecha', unidades_con_promo: p._count.unidades })),
+  }
+}
+
+async function filaUnidad(u, valorUF) {
+  const promos = (u.promociones || []).map(x => x.promocion).filter(Boolean)
+  let descuento = 0
+  for (const p of promos) descuento += calcularDescuentoPromocion({ ...p, unidades: [{ unidadId: u.id }] }, [{ unidadId: u.id, precioListaUF: u.precioUF }], valorUF).descuento
+  const lista = Number(u.precioUF)
+  const promo = descuento > 0 ? lista - descuento : null
+  return {
+    unidad_id: u.id, edificio: u.edificio.nombre, comuna: u.edificio.comuna, region: u.edificio.region, numero: u.numero, piso: u.piso,
+    tipo: u.tipo, subtipo: u.subtipo, m2: u.m2, techado: u.techado, acceso: u.acceso, estado: u.estado,
+    precio_lista_uf: redUF(lista), precio_lista_pesos: pesos(lista, valorUF),
+    ...(promo != null && { precio_promo_uf: redUF(promo), precio_promo_pesos: pesos(promo, valorUF) }),
+    promociones: promos.map(p => p.nombre),
+  }
+}
+
+const INCLUDE_UNIDAD = (ahora = new Date()) => ({
+  edificio: { select: { nombre: true, comuna: true, region: true, direccion: true } },
+  promociones: { where: { promocion: promosVigentesWhere(ahora) }, include: { promocion: true } },
+})
+
+async function buscarUnidades(usuario, { tipo, comuna, edificio, region, precio_max_uf, m2_min, estado, limite }) {
+  const t = tipoValido(tipo)
+  const est = ['DISPONIBLE', 'RESERVADO', 'VENDIDO', 'ARRENDADO'].includes(String(estado || '').toUpperCase()) ? String(estado).toUpperCase() : 'DISPONIBLE'
+  const where = {
+    estado: est, ...(t && { tipo: t }), edificio: edificioWhere({ comuna, edificio, region }),
+    ...(Number(precio_max_uf) > 0 && { precioUF: { lte: Number(precio_max_uf) } }),
+    ...(Number(m2_min) > 0 && { m2: { gte: Number(m2_min) } }),
+  }
+  const n = Math.min(Math.max(Number(limite) || 12, 1), 20)
+  const [total, unidades, valorUF] = await Promise.all([
+    prisma.unidad.count({ where }),
+    prisma.unidad.findMany({ where, include: INCLUDE_UNIDAD(), orderBy: { precioUF: 'asc' }, take: n }),
+    ufVigente(),
+  ])
+  return { uf_hoy: valorUF, total, mostrando: unidades.length, unidades: await Promise.all(unidades.map(u => filaUnidad(u, valorUF))) }
+}
+
+async function verUnidad(usuario, { unidad_id, edificio, numero }) {
+  let u = null
+  if (Number(unidad_id)) u = await prisma.unidad.findUnique({ where: { id: Number(unidad_id) }, include: INCLUDE_UNIDAD() })
+  else if (edificio && numero) u = await prisma.unidad.findFirst({ where: { numero: String(numero), edificio: { nombre: { contains: String(edificio), mode: 'insensitive' } } }, include: INCLUDE_UNIDAD() })
+  if (!u) return { error: 'No encontré esa unidad.' }
+  const valorUF = await ufVigente()
+  return { uf_hoy: valorUF, ...(await filaUnidad(u, valorUF)), direccion: u.edificio.direccion, notas: corto(u.notas, 300) }
+}
+
 // ─── Herramientas de ESCRITURA (se ejecutan solo al confirmar) ───
 // Cada una tiene `preparar` (valida y arma el resumen que ve el usuario) y `ejecutar`.
 const ESCRITURA = {
@@ -253,6 +355,9 @@ const LECTURA = {
   buscar_lead: (u, a) => buscarLead(u, a),
   ver_lead: (u, a) => verLead(u, a),
   agenda: (u, a) => agenda(u, a),
+  consultar_disponibilidad: (u, a) => consultarDisponibilidad(u, a),
+  buscar_unidades: (u, a) => buscarUnidades(u, a),
+  ver_unidad: (u, a) => verUnidad(u, a),
 }
 
 // ─── Definición para el LLM ──────────────────────────────────────
@@ -267,6 +372,11 @@ const HERRAMIENTAS = [
   fn('buscar_lead', 'Busca leads por nombre/apellido o teléfono.', { texto: S('Nombre, apellido o teléfono') }, ['texto']),
   fn('ver_lead', 'Ficha de un lead: datos, etapa, reuniones, actividades y notas recientes (incluye resúmenes de las conversaciones con Marcela).', { lead_id: N('ID del lead') }, ['lead_id']),
   fn('agenda', 'Reuniones y tareas de los próximos días.', { dias: N('Cuántos días mirar (1-21, default 7)') }),
+  fn('consultar_disponibilidad', 'Stock por edificio y tipo: disponibles, reservadas, m2 y rango de precio (UF y pesos con la UF de hoy), más las promociones vigentes.',
+    { tipo: { type: 'string', enum: ['BODEGA', 'ESTACIONAMIENTO'] }, comuna: S('Filtrar por comuna'), region: S('Filtrar por región (ej. Metropolitana, Biobío)'), edificio: S('Filtrar por nombre de edificio') }),
+  fn('buscar_unidades', 'Lista unidades concretas (número, piso, m2, precio lista y precio con promo) ordenadas de la más barata a la más cara.',
+    { tipo: { type: 'string', enum: ['BODEGA', 'ESTACIONAMIENTO'] }, comuna: S('Comuna'), region: S('Región'), edificio: S('Nombre del edificio'), precio_max_uf: { type: 'number', description: 'Precio máximo en UF' }, m2_min: { type: 'number', description: 'm2 mínimos' }, estado: { type: 'string', enum: ['DISPONIBLE', 'RESERVADO', 'VENDIDO', 'ARRENDADO'], description: 'Default DISPONIBLE' }, limite: N('Máximo de unidades (1-20)') }),
+  fn('ver_unidad', 'Detalle de una unidad por su ID, o por edificio + número.', { unidad_id: N('ID de la unidad'), edificio: S('Nombre del edificio'), numero: S('Número de la unidad') }),
   fn('registrar_llamada', 'Registra una llamada que hizo el vendedor. Si cierra una tarea pendiente, manda su actividad_id.',
     { lead_id: N('ID del lead'), contesto: B('¿Contestó?'), que_dijo: S('Qué conversaron o qué pasó, en una o dos frases'), actividad_id: N('Tarea pendiente que esta llamada cumple (opcional)') }, ['lead_id', 'contesto']),
   fn('registrar_resultado_reunion', 'Marca si el cliente asistió a una reunión (visita_id viene de mi_dia, agenda o ver_lead).',
@@ -282,7 +392,7 @@ function promptSistema(usuario) {
   return `Eres el asistente de ventas de ${usuario.nombre} en el CRM de BodeParking (empresa chilena que vende bodegas y estacionamientos como inversión).
 Ahora en Chile es ${ahora}.
 
-Tu trabajo: que ${usuario.nombre} sepa qué hacer y que no se le pierda ningún cliente. Ayúdalo a priorizar y a dejar registrado lo que hace.
+Tu trabajo: que ${usuario.nombre} sepa qué hacer y que no se le pierda ningún cliente. Ayúdalo a priorizar, a dejar registrado lo que hace y a responder rápido precios y disponibilidad.
 
 Reglas:
 - Responde en español de Chile (nada de voseo: "quieres", no "querés"), corto y directo. Tutea. Usa listas cortas cuando haya varios ítems.
@@ -293,6 +403,9 @@ Reglas:
 - Las herramientas de registro NO guardan al tiro: el CRM le muestra un botón "Confirmar" por cada cambio. Nunca digas "guardado" ni "registrado": di "te lo dejé listo, confírmalo abajo".
 - Al resumir conversaciones o actividades, di solo lo que está en los datos, en orden del más reciente al más antiguo. Si algo no está, dilo.
 - Si un nombre calza con varios leads y solo uno está activo (los demás PERDIDO), usa el activo sin preguntar. Si hay varios activos, pregunta cuál antes de registrar.
+- Precios y stock: SIEMPRE desde consultar_disponibilidad, buscar_unidades o ver_unidad, nunca de memoria. Da el precio en UF y en pesos (con la UF de hoy). Si la unidad tiene promoción vigente, da el precio de lista y el de promo.
+- "Santiago" a secas suele significar la Región Metropolitana: si no hay en la comuna, muestra el resto de la región (agrupa por la `region` que viene en los datos, no la adivines).
+- No conoces costos ni precios mínimos, y no inventas descuentos: los descuentos fuera de promoción los aprueba gerencia en el CRM.
 - No asignas leads, no borras nada, no cambias precios ni descuentos: eso se hace en el CRM o lo decide gerencia.`
 }
 
