@@ -21,7 +21,21 @@ const DIA_MS = 86_400_000
 // Quiénes lo tienen habilitado (ids de usuario). Piloto: Felix (8) y Juan (7) para probar.
 const usuariosHabilitados = () =>
   String(process.env.ASISTENTE_USUARIOS || '8,7').split(',').map(s => Number(s.trim())).filter(Boolean)
-const habilitado = (usuario) => !!usuario && usuariosHabilitados().includes(usuario.id)
+const habilitado = (usuario) => !!usuario && (usuario.rol === 'GERENTE' || usuariosHabilitados().includes(usuario.id))
+
+// Gerencia puede "ver como" un vendedor (solo lectura). Devuelve el usuario a simular o null.
+const ROLES_SIMULABLES = ['VENDEDOR', 'JEFE_VENTAS', 'GERENTE']
+async function usuarioParaSimular(observador, comoUsuarioId) {
+  if (observador?.rol !== 'GERENTE' || !Number(comoUsuarioId) || Number(comoUsuarioId) === observador.id) return null
+  const u = await prisma.usuario.findUnique({
+    where: { id: Number(comoUsuarioId) },
+    select: { id: true, nombre: true, apellido: true, rol: true, activo: true, campanasFiltro: true, edificiosFiltro: true, leadsIndividualesFiltro: true },
+  })
+  return u?.activo && ROLES_SIMULABLES.includes(u.rol) ? u : null
+}
+async function vendedoresSimulables() {
+  return prisma.usuario.findMany({ where: { activo: true, rol: { in: ['VENDEDOR', 'JEFE_VENTAS'] } }, select: { id: true, nombre: true, apellido: true, rol: true }, orderBy: { nombre: 'asc' } })
+}
 
 // ─── Utilidades ──────────────────────────────────────────────────
 const txtFecha = (d) => d
@@ -387,8 +401,11 @@ const HERRAMIENTAS = [
   fn('completar_tarea', 'Marca como hecha una tarea pendiente (actividad_id viene de mi_dia o agenda).', { actividad_id: N('ID de la tarea') }, ['actividad_id']),
 ]
 
-function promptSistema(usuario) {
+function promptSistema(usuario, observador = null) {
   const ahora = new Date().toLocaleString('es-CL', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const modoVista = observador ? `
+
+MODO VISTA: quien te escribe NO es ${usuario.nombre}, es ${observador.nombre} (gerencia), mirando la cartera de ${usuario.nombre}. Responde sobre ${usuario.nombre} en tercera persona ("Felix tiene hoy…"). Es solo lectura: no puedes registrar nada; si te piden registrar algo, explica que en modo vista no se guarda y que lo haga ${usuario.nombre} o desde el CRM.` : ''
   return `Eres el asistente de ventas de ${usuario.nombre} en el CRM de BodeParking (empresa chilena que vende bodegas y estacionamientos como inversión).
 Ahora en Chile es ${ahora}.
 
@@ -406,7 +423,7 @@ Reglas:
 - Precios y stock: SIEMPRE desde consultar_disponibilidad, buscar_unidades o ver_unidad, nunca de memoria. Da el precio en UF y en pesos (con la UF de hoy). Si la unidad tiene promoción vigente, da el precio de lista y el de promo.
 - "Santiago" a secas suele significar la Región Metropolitana: si no hay en la comuna, muestra el resto de la región (agrupa por la región que viene en los datos, no la adivines).
 - No conoces costos ni precios mínimos, y no inventas descuentos: los descuentos fuera de promoción los aprueba gerencia en el CRM.
-- No asignas leads, no borras nada, no cambias precios ni descuentos: eso se hace en el CRM o lo decide gerencia.`
+- No asignas leads, no borras nada, no cambias precios ni descuentos: eso se hace en el CRM o lo decide gerencia.${modoVista}`
 }
 
 // ─── Propuestas pendientes de confirmación (en memoria, 30 min) ──
@@ -431,9 +448,9 @@ async function confirmar(usuario, id, aceptar = true) {
  * Una vuelta de conversación. `historial` = [{role:'user'|'assistant', content}] del front.
  * @returns {{ respuesta: string, propuestas: {id, resumen}[] }}
  */
-async function conversar(usuario, historial) {
+async function conversar(usuario, historial, { observador = null } = {}) {
   const mensajes = [
-    { role: 'system', content: promptSistema(usuario) },
+    { role: 'system', content: promptSistema(usuario, observador) },
     ...(historial || []).slice(-14)
       .filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string')
       .map(m => ({ role: m.role, content: m.content.slice(0, 4000) })),
@@ -453,7 +470,9 @@ async function conversar(usuario, historial) {
       let resultado
       try {
         if (LECTURA[nombre]) resultado = await LECTURA[nombre](usuario, args)
-        else if (ESCRITURA[nombre]) {
+        else if (ESCRITURA[nombre] && observador) {
+          resultado = { error: `Modo vista (solo lectura): no se registra nada en nombre de ${usuario.nombre}.` }
+        } else if (ESCRITURA[nombre]) {
           const prep = await ESCRITURA[nombre].preparar(usuario, args)
           if (prep.error) resultado = prep
           else {
@@ -472,4 +491,4 @@ async function conversar(usuario, historial) {
   return { respuesta: 'Me enredé con esa consulta. ¿La puedes hacer más simple?', propuestas: nuevas, tokens }
 }
 
-module.exports = { habilitado, conversar, confirmar, HERRAMIENTAS, parsearFechaChile, _propuestas: propuestas, guardarPropuesta }
+module.exports = { habilitado, usuarioParaSimular, vendedoresSimulables, conversar, confirmar, HERRAMIENTAS, parsearFechaChile, _propuestas: propuestas, guardarPropuesta }

@@ -31,3 +31,10 @@ test('herramientas: las de escritura no incluyen asignar ni borrar', () => {
   assert.ok(nombres.includes('mi_dia') && nombres.includes('registrar_llamada'))
   assert.ok(!nombres.some(n => /asign|borr|elimin|precio|descuento/.test(n)))
 })
+
+test('ver como: solo gerencia, y nunca a sí mismo', async () => {
+  const { usuarioParaSimular } = require('../src/lib/asistente')
+  assert.equal(await usuarioParaSimular({ id: 9, rol: 'VENDEDOR' }, 8), null)
+  assert.equal(await usuarioParaSimular({ id: 7, rol: 'GERENTE' }, 7), null)
+  assert.equal(await usuarioParaSimular({ id: 7, rol: 'GERENTE' }, null), null)
+})

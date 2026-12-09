@@ -4,15 +4,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FloatButton, Drawer, Input, Button, Space, Typography, Tag, Spin, Tooltip } from 'antd'
+import { FloatButton, Drawer, Input, Button, Space, Typography, Tag, Spin, Tooltip, Select, Alert } from 'antd'
 import { RobotOutlined, SendOutlined, CheckOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons'
 import api from '../services/api'
 
 const CLAVE = 'asistente-conversacion'
 const SUGERENCIAS = ['¿Qué tengo hoy?', '¿Qué tengo mañana?', '¿Qué reuniones me faltan por cerrar?', '¿Qué leads calientes no he tocado?']
 
-const leer = () => { try { return JSON.parse(sessionStorage.getItem(CLAVE)) || [] } catch { return [] } }
-const guardar = (m) => { try { sessionStorage.setItem(CLAVE, JSON.stringify(m)) } catch { /* sin storage */ } }
+const leer = (k = CLAVE, def = []) => { try { return JSON.parse(sessionStorage.getItem(k)) ?? def } catch { return def } }
+const guardar = (m, k = CLAVE) => { try { sessionStorage.setItem(k, JSON.stringify(m)) } catch { /* sin storage */ } }
+const CLAVE_COMO = 'asistente-como'
 
 // Markdown mínimo: **negrita**, [texto](/ruta-interna), listas "- " / "1. ". Sin HTML crudo.
 function Texto({ texto, onLink }) {
@@ -77,6 +78,8 @@ export default function AsistenteChat() {
   const [mensajes, setMensajes] = useState(leer)
   const [texto, setTexto] = useState('')
   const [pensando, setPensando] = useState(false)
+  // Gerencia: "ver como" un vendedor (solo lectura). null = yo mismo
+  const [como, setComo] = useState(() => leer(CLAVE_COMO, null))
   const fondo = useRef(null)
 
   const { data: estado } = useQuery({
@@ -86,6 +89,7 @@ export default function AsistenteChat() {
   })
 
   useEffect(() => { guardar(mensajes) }, [mensajes])
+  useEffect(() => { guardar(como, CLAVE_COMO) }, [como])
   useEffect(() => { fondo.current?.scrollIntoView({ behavior: 'smooth' }) }, [mensajes, pensando, abierto])
 
   if (!estado?.habilitado) return null
@@ -97,7 +101,7 @@ export default function AsistenteChat() {
     setMensajes(conPregunta); setTexto(''); setPensando(true)
     try {
       const historial = conPregunta.map(m => ({ role: m.role, content: m.content }))
-      const { data } = await api.post('/asistente/chat', { mensajes: historial })
+      const { data } = await api.post('/asistente/chat', { mensajes: historial, ...(como ? { comoUsuarioId: como } : {}) })
       setMensajes(m => [...m, { role: 'assistant', content: data.respuesta, propuestas: data.propuestas || [] }])
     } catch (err) {
       setMensajes(m => [...m, { role: 'assistant', content: `⚠️ ${err.response?.data?.error || 'No pude responder. Intenta de nuevo.'}`, error: true }])
@@ -133,10 +137,25 @@ export default function AsistenteChat() {
         onClose={() => setAbierto(false)}
         width={Math.min(440, window.innerWidth)}
         title={<Space><RobotOutlined /> Asistente <Tag color="blue" style={{ marginLeft: 4 }}>beta</Tag></Space>}
-        extra={<Tooltip title="Nueva conversación"><Button type="text" icon={<ReloadOutlined />} onClick={() => setMensajes([])} /></Tooltip>}
+        extra={<Space size={4}>
+          {estado.puedeSimular && (
+            <Select
+              size="small"
+              style={{ width: 150 }}
+              value={como ?? 0}
+              onChange={(v) => { setComo(v || null); setMensajes([]) }}
+              options={[{ value: 0, label: 'Ver como: yo' }, ...(estado.vendedores || []).map(v => ({ value: v.id, label: `Ver como: ${v.nombre}` }))]}
+            />
+          )}
+          <Tooltip title="Nueva conversación"><Button type="text" icon={<ReloadOutlined />} onClick={() => setMensajes([])} /></Tooltip>
+        </Space>}
         styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', background: '#f5f7fa' } }}
       >
         <div style={{ flex: 1, overflowY: 'auto', padding: 14 }}>
+          {como && (
+            <Alert type="info" showIcon style={{ marginBottom: 10 }}
+              message={`Viendo como ${(estado.vendedores || []).find(v => v.id === como)?.nombre || 'vendedor'}: ves lo mismo que él. Solo lectura, no se registra nada a su nombre.`} />
+          )}
           {!mensajes.length && (
             <div style={{ color: '#475569' }}>
               <Typography.Paragraph style={{ marginBottom: 10 }}>
