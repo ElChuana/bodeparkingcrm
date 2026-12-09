@@ -19,12 +19,16 @@ const CLAVE_COMO = 'asistente-como'
 function Texto({ texto, onLink }) {
   const enLinea = (linea, k) => {
     const partes = []
-    const re = /\*\*([^*]+)\*\*|\[([^\]]+)\]\((\/[^)\s]*)\)/g
+    const re = /\*\*(.+?)\*\*|\[([^\]]+)\]\((\/[^)\s]*)\)/g
     let ultimo = 0, m, i = 0
     while ((m = re.exec(linea))) {
       if (m.index > ultimo) partes.push(linea.slice(ultimo, m.index))
-      if (m[1]) partes.push(<strong key={`${k}-${i++}`}>{m[1]}</strong>)
-      else partes.push(<a key={`${k}-${i++}`} href={m[3]} onClick={(e) => { e.preventDefault(); onLink(m[3]) }}>{m[2]}</a>)
+      // El texto en negrita puede traer un link adentro (**[Nombre](/leads/1)**): se procesa de nuevo
+      if (m[1]) partes.push(<strong key={`${k}-${i++}`}>{enLinea(m[1], `${k}-b${i}`)}</strong>)
+      else {
+        const ruta = m[3] // copiar: `m` cambia en el loop y al hacer clic ya es null
+        partes.push(<a key={`${k}-${i++}`} href={ruta} onClick={(e) => { e.preventDefault(); onLink(ruta) }}>{m[2]}</a>)
+      }
       ultimo = re.lastIndex
     }
     if (ultimo < linea.length) partes.push(linea.slice(ultimo))
