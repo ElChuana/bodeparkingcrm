@@ -21,7 +21,7 @@ const { webhookWebinar } = require('./publicController')
 const { vincularCampana } = require('../lib/campanas')
 const { clasificarLlamada } = require('../lib/clasificarLlamada')
 const { enviarPrimerContacto } = require('../lib/whatsapp')
-const { motivoRechazo, diasDisponibles, diasOcupados, asegurarFeriados } = require('../lib/agendaReuniones')
+const { motivoRechazo, diasDisponibles, horasOcupadas, asegurarFeriados } = require('../lib/agendaReuniones')
 
 const CAMPANA_VOZ = 'Llamada IA Marcela'
 
@@ -117,7 +117,7 @@ const agendar = async (req, res) => {
   if (!cand.some(c => String(body.telefono || '').replace(/\D/g, '').endsWith(c.norm))) body.telefono = cand[0]?.crudo || null
   delete body.telefono_entrante
 
-  // Reglas de agenda (lib/agendaReuniones): 1 reunión por día por vendedor,
+  // Reglas de agenda (lib/agendaReuniones): cada reunión ocupa 1 h del vendedor,
   // 2 h de anticipación, sin feriados ni fines de semana. Si no se puede,
   // responde ok:false con los próximos días libres para que Marcela los ofrezca.
   const fechaHora = parsearFechaHoraCita(body)
@@ -126,7 +126,7 @@ const agendar = async (req, res) => {
     const ahora = new Date()
     await asegurarFeriados(ahora)
     const vendedorId = encontrado?.lead?.vendedorId || VENDEDOR_FALLBACK_ID
-    const ocupados = await diasOcupados(vendedorId, ahora, encontrado?.lead?.id)
+    const ocupados = await horasOcupadas(vendedorId, ahora, encontrado?.lead?.id)
     const rechazo = motivoRechazo(fechaHora, ahora, ocupados)
     if (rechazo) {
       return res.json({
@@ -143,8 +143,8 @@ const agendar = async (req, res) => {
 }
 
 // ─── POST /api/public/voz/horarios ────────────────────────────────
-// Días en que Marcela puede ofrecer reunión (sin feriados, fines de semana ni
-// días en que el vendedor ya tiene reunión; hoy solo desde +2 h).
+// Días y horas libres que Marcela puede ofrecer (sin feriados ni fines de semana,
+// sin chocar con reuniones del vendedor —1 h cada una—, hoy solo desde +2 h).
 // Body: telefono / telefono_entrante (para saber el vendedor del lead).
 const horarios = async (req, res) => {
   const body = req.body || {}
@@ -156,11 +156,11 @@ const horarios = async (req, res) => {
       encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante }))
     } catch { /* sin lead → vendedor de respaldo */ }
     const vendedorId = encontrado?.lead?.vendedorId || VENDEDOR_FALLBACK_ID
-    const ocupados = await diasOcupados(vendedorId, ahora, encontrado?.lead?.id)
+    const ocupados = await horasOcupadas(vendedorId, ahora, encontrado?.lead?.id)
     res.json({
       ok: true,
       dias: diasDisponibles(ahora, ocupados, 5),
-      reglas: 'Una reunión por día, de lunes a viernes entre 10:00 y 18:30, nunca en feriados, con al menos 2 horas de anticipación. Ofrece solo días de esta lista.',
+      reglas: 'Cada reunión dura 1 hora. De lunes a viernes, inicio en punto entre 10:00 y 18:00, nunca en feriados, con al menos 2 horas de anticipación. Ofrece solo horas de esta lista.',
     })
   } catch (err) {
     console.error('[Voz horarios]', err)

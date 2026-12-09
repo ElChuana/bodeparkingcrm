@@ -1,16 +1,18 @@
 // Reglas de agenda de las reuniones que agenda Marcela (IA):
-//   1. Máximo UNA reunión por día por vendedor (antes se juntaban 4–6 a la misma hora).
+//   1. Cada reunión ocupa 1 hora del vendedor: no puede haber otra que empiece a
+//      menos de 60 min (antes se juntaban 4–6 a la misma hora). Varias por día sí.
 //   2. Mínimo 2 horas de anticipación (no se agenda para "en 1 hora").
-//   3. Nunca en feriados, sábados ni domingos; solo L-V 10:00–18:30 (hora de inicio).
+//   3. Nunca en feriados, sábados ni domingos; solo L-V 10:00–18:00 (hora de inicio).
 // Las funciones puras (motivoRechazo, diasDisponibles) se testean sin BD.
 
 const prisma = require('./prisma')
 
 const TZ = 'America/Santiago'
 const PRIMERA_HORA = 10 * 60       // 10:00
-const ULTIMA_HORA = 18 * 60 + 30   // 18:30 (último inicio: la reunión termina ~19:00)
+const ULTIMA_HORA = 18 * 60        // 18:00 (último inicio: la reunión termina a las 19:00)
 const ANTICIPACION_MIN = 120       // 2 horas
-const PASO_MIN = 30
+const DURACION_MIN = 60            // cada reunión bloquea 1 hora
+const PASO_MIN = 60                // las horas que se ofrecen: 10:00, 11:00 … 18:00
 
 // Feriados nacionales de Chile (fuente: api.boostr.cl/holidays, verificado 7-dic-2026).
 // Para años que no estén aquí se consulta la API y se cachea (ver cargarFeriados).
@@ -57,48 +59,53 @@ const claveDia = (d) => partesChile(d).clave
 const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
 const textoDia = (d) => d.toLocaleDateString('es-CL', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' })
 
+// ¿Choca con alguna reunión del vendedor? (empiezan a menos de 1 hora)
+const choca = (t, ocupadas) => ocupadas.some(o => Math.abs(o - t) < DURACION_MIN * 60_000)
+
 /**
  * ¿Por qué NO se puede agendar a esa hora? null = se puede.
  * @param {Date} fechaHora  inicio de la reunión
  * @param {Date} ahora
- * @param {Set<string>} ocupados  días (AAAA-MM-DD Chile) en que el vendedor ya tiene reunión
+ * @param {number[]} ocupadas  inicios (ms) de las reuniones que ya tiene el vendedor
  */
-function motivoRechazo(fechaHora, ahora, ocupados = new Set()) {
+function motivoRechazo(fechaHora, ahora, ocupadas = []) {
   const p = partesChile(fechaHora)
   if (FERIADOS[p.clave]) return { codigo: 'feriado', mensaje: `El ${textoDia(fechaHora)} es feriado (${FERIADOS[p.clave]}): no se agendan reuniones.` }
   if (p.dow === 0 || p.dow === 6) return { codigo: 'fin_de_semana', mensaje: 'Las reuniones son solo de lunes a viernes.' }
   if (p.min < PRIMERA_HORA || p.min > ULTIMA_HORA) return { codigo: 'fuera_de_horario', mensaje: `Las reuniones son entre las ${hhmm(PRIMERA_HORA)} y las ${hhmm(ULTIMA_HORA)}.` }
   if (fechaHora.getTime() - ahora.getTime() < ANTICIPACION_MIN * 60_000) return { codigo: 'muy_pronto', mensaje: 'Las reuniones se agendan con al menos 2 horas de anticipación.' }
-  if (ocupados.has(p.clave)) return { codigo: 'dia_ocupado', mensaje: `El ${textoDia(fechaHora)} el asesor ya tiene una reunión: se agenda una sola por día.` }
+  if (choca(fechaHora.getTime(), ocupadas)) return { codigo: 'hora_ocupada', mensaje: `El asesor ya tiene una reunión cerca de esa hora el ${textoDia(fechaHora)}: cada reunión dura 1 hora.` }
   return null
 }
 
 /**
- * Próximos días en que se puede agendar, con la primera hora posible.
- * @returns {{fecha:string, dia:string, desde:string, hasta:string}[]}
+ * Próximos días con horas libres (en punto, 10:00–18:00) que no chocan con
+ * reuniones del vendedor ni rompen la anticipación de 2 h.
+ * @returns {{fecha:string, dia:string, horas:string[]}[]}
  */
-function diasDisponibles(ahora, ocupados = new Set(), n = 5, maxDias = 30) {
+function diasDisponibles(ahora, ocupadas = [], n = 5, maxDias = 30) {
+  const { desdeHoraChile } = require('./fechaChile')
   const res = []
-  const hoy = partesChile(ahora)
   for (let i = 0; i < maxDias && res.length < n; i++) {
     const d = new Date(ahora.getTime() + i * 86_400_000)
     const p = partesChile(d)
-    if (FERIADOS[p.clave] || p.dow === 0 || p.dow === 6 || ocupados.has(p.clave)) continue
-    let desde = PRIMERA_HORA
-    if (p.clave === hoy.clave) {
-      desde = Math.max(desde, Math.ceil((hoy.min + ANTICIPACION_MIN) / PASO_MIN) * PASO_MIN)
-      if (desde > ULTIMA_HORA) continue
+    if (FERIADOS[p.clave] || p.dow === 0 || p.dow === 6) continue
+    const [y, m, dd] = p.clave.split('-').map(Number)
+    const horas = []
+    for (let min = PRIMERA_HORA; min <= ULTIMA_HORA; min += PASO_MIN) {
+      const t = desdeHoraChile(y, m, dd, Math.floor(min / 60), min % 60)
+      if (!motivoRechazo(t, ahora, ocupadas)) horas.push(hhmm(min))
     }
-    res.push({ fecha: p.clave, dia: textoDia(d), desde: hhmm(desde), hasta: hhmm(ULTIMA_HORA) })
+    if (horas.length) res.push({ fecha: p.clave, dia: textoDia(d), horas })
   }
   return res
 }
 
 /**
- * Días (clave Chile) con reunión del vendedor entre `desde` y +45 días.
+ * Inicios (ms) de las reuniones del vendedor entre `desde` y +45 días.
  * Excluye las del propio lead: si reagenda, su cita se mueve (no se suma).
  */
-async function diasOcupados(vendedorId, desde = new Date(), excluirLeadId = null) {
+async function horasOcupadas(vendedorId, desde = new Date(), excluirLeadId = null) {
   const visitas = await prisma.visita.findMany({
     where: {
       vendedorId: Number(vendedorId),
@@ -107,7 +114,7 @@ async function diasOcupados(vendedorId, desde = new Date(), excluirLeadId = null
     },
     select: { fechaHora: true },
   })
-  return new Set(visitas.map(v => claveDia(v.fechaHora)))
+  return visitas.map(v => v.fechaHora.getTime())
 }
 
 async function asegurarFeriados(ahora = new Date()) {
@@ -117,6 +124,6 @@ async function asegurarFeriados(ahora = new Date()) {
 }
 
 module.exports = {
-  FERIADOS, ANTICIPACION_MIN, PRIMERA_HORA, ULTIMA_HORA,
-  claveDia, motivoRechazo, diasDisponibles, diasOcupados, asegurarFeriados,
+  FERIADOS, ANTICIPACION_MIN, DURACION_MIN, PRIMERA_HORA, ULTIMA_HORA,
+  claveDia, motivoRechazo, diasDisponibles, horasOcupadas, asegurarFeriados,
 }
