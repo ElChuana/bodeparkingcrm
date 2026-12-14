@@ -511,15 +511,17 @@ const webhookWebinar = async (req, res) => {
       } else {
         // ¿Reagendamiento? Si ya hay una cita futura sin resultado creada por este
         // webhook, se MUEVE en vez de crear otra (antes quedaban las dos en el calendario).
+        // Incluye 'virtual': es el tipo que usa Marcela (online); con solo
+        // reunion_comercial nunca encontraba su cita previa y la duplicaba.
         const previa = await prisma.visita.findFirst({
-          where: { leadId: lead.id, tipo: 'reunion_comercial', resultado: null, fechaHora: { gte: new Date() } },
+          where: { leadId: lead.id, tipo: { in: ['reunion_comercial', 'virtual'] }, resultado: null, fechaHora: { gte: new Date() } },
           orderBy: { fechaHora: 'asc' },
         })
         if (previa) {
           reagendada = true
           visita = await prisma.visita.update({
             where: { id: previa.id },
-            data: { fechaHora, ...(enlace ? { enlace } : {}) },
+            data: { fechaHora, tipo: tipoVisita(body.tipo), ...(enlace ? { enlace } : {}) },
           })
         } else {
           visita = await prisma.visita.create({
