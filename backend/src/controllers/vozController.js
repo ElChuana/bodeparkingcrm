@@ -373,12 +373,9 @@ const postLlamada = async (req, res) => {
     if (leadNuevo) {
       await notificarLead({ leadId: encontrado.lead.id, tipo: 'LEAD_NUEVO', mensaje: `📞 Nuevo lead por llamada a Marcela: ${nombreLead}` })
     } else if (resLlamada === 'corto_ia') {
-      // Gerencia y jefe de ventas: hay que asignarlo a una persona para que lo llame.
-      // Juan (id 7) pidió no recibir estas: de Marcela solo quiere los agendamientos.
-      await notificarLead({
-        leadId: encontrado.lead.id, tipo: 'ACTIVIDAD_EN_LEAD', excluirUsuarioId: 7,
-        mensaje: `🙅 ${nombreLead} contestó y le cortó a Marcela — asígnalo a un vendedor para que lo llame (columna "No gustó IA")`,
-      })
+      // Sin notificación (16-dic-2026, pedido de Juan): de Marcela gerencia y el
+      // jefe de ventas solo reciben agendamientos. Estos leads quedan visibles en
+      // la columna "No gustó IA" del Kanban.
     } else if (resultado === 'CONTESTO') {
       await notificarLead({
         leadId: encontrado.lead.id, tipo: 'ACTIVIDAD_EN_LEAD', soloAVendedor: true,
