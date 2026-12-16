@@ -373,9 +373,10 @@ const postLlamada = async (req, res) => {
     if (leadNuevo) {
       await notificarLead({ leadId: encontrado.lead.id, tipo: 'LEAD_NUEVO', mensaje: `📞 Nuevo lead por llamada a Marcela: ${nombreLead}` })
     } else if (resLlamada === 'corto_ia') {
-      // Gerencia y jefe de ventas: hay que asignarlo a una persona para que lo llame
+      // Gerencia y jefe de ventas: hay que asignarlo a una persona para que lo llame.
+      // Juan (id 7) pidió no recibir estas: de Marcela solo quiere los agendamientos.
       await notificarLead({
-        leadId: encontrado.lead.id, tipo: 'ACTIVIDAD_EN_LEAD',
+        leadId: encontrado.lead.id, tipo: 'ACTIVIDAD_EN_LEAD', excluirUsuarioId: 7,
         mensaje: `🙅 ${nombreLead} contestó y le cortó a Marcela — asígnalo a un vendedor para que lo llame (columna "No gustó IA")`,
       })
     } else if (resultado === 'CONTESTO') {
