@@ -23,6 +23,7 @@ import {
   ExpandOutlined, ClockCircleOutlined, WhatsAppOutlined
 } from '@ant-design/icons'
 import { linkWhatsApp } from '../../utils/whatsapp'
+import HojaLlamada from '../../components/movil/HojaLlamada'
 
 const { Title, Text } = Typography
 
@@ -309,29 +310,6 @@ function AccionesRapidas({ lead, enBarra = false }) {
     })
   }
 
-  // En celular el registro de llamada abre como panel desde abajo: con un botón
-  // grande para marcar y los dos resultados al alcance del pulgar
-  const panelLlamada = (
-    <div>
-      {tel && (
-        <Button type="primary" size="large" block icon={<PhoneOutlined />} href={`tel:${tel}`} style={{ marginBottom: 12 }}>
-          Llamar a {tel}
-        </Button>
-      )}
-      <Input.TextArea
-        rows={3}
-        value={queDijo}
-        onChange={e => setQueDijo(e.target.value)}
-        placeholder="¿Qué dijo? (opcional)"
-        style={{ marginBottom: 12 }}
-      />
-      <div style={{ display: 'flex', gap: 10 }}>
-        <Button danger size="large" style={{ flex: 1 }} onClick={() => registrarLlamada(false)} loading={crear.isPending}>No contestó</Button>
-        <Button type="primary" size="large" style={{ flex: 1, background: '#16a34a' }} onClick={() => registrarLlamada(true)} loading={crear.isPending}>✓ Contestó</Button>
-      </div>
-    </div>
-  )
-
   const contenidoLlamada = (
     <div style={{ width: 260 }}>
       {tel && (
@@ -384,17 +362,7 @@ function AccionesRapidas({ lead, enBarra = false }) {
               boxShadow: '0 4px 12px -2px #1677ff88'
             }}
           />
-          <Drawer
-            placement="bottom"
-            open={popLlamada}
-            onClose={() => setPopLlamada(false)}
-            title="Registrar llamada"
-            size="auto"
-            styles={{ body: { padding: 16 } }}
-            destroyOnHidden
-          >
-            {panelLlamada}
-          </Drawer>
+          <HojaLlamada open={popLlamada} onClose={() => setPopLlamada(false)} lead={lead} />
         </>
       ) : (
       <Popover
@@ -1399,8 +1367,8 @@ export default function LeadDetalle() {
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto' }} className={isMobile ? 'con-barra-inferior' : undefined}>
-      {/* Breadcrumb */}
-      <Space style={{ marginBottom: isMobile ? 10 : 16 }}>
+      {/* Breadcrumb (en celular sobra: la flecha atrás está en el header) */}
+      <Space style={{ marginBottom: 16, display: isMobile ? 'none' : undefined }}>
         <Button type="link" style={{ padding: 0 }} onClick={() => navigate('/leads')}>← Leads</Button>
         <Text type="secondary">/</Text>
         <Text type="secondary">{lead.contacto.nombre} {lead.contacto.apellido}</Text>

@@ -122,7 +122,7 @@
 - `GET /` — listar visitas del lead
 - `POST /` — agendar visita (cambia etapa a VISITA_AGENDADA). Campos: fechaHora, tipo, notas, edificioId, vendedorId, **enlace** (link Meet/Zoom)
 - `PATCH /:id` — editar datos visita
-- `PUT /:id` — marcar resultado (cambia etapa a VISITA_REALIZADA)
+- `PUT /:id` — marcar resultado. Pasa a VISITA_REALIZADA **solo si ASISTIO** y sin retroceder un lead más avanzado (17-dic-2026; antes también con NO_ASISTIO)
 - `DELETE /:id` — eliminar visita
 - También: `GET /api/visitas` — calendario global (página Visitas)
 - Frontend: `pages/visitas/Visitas.jsx` (lista + calendario con actividades)
@@ -138,6 +138,7 @@
 - Las crean también: visitas (REUNION_COMERCIAL), Comuro (REUNION_COMERCIAL), email enviado/recibido (EMAIL)
 - Fuente de actividad para: alerta `LEAD_SIN_ACTIVIDAD` (`lib/reportes.js`), reportes diario/semanal e IA
 - **Pendientes del equipo** (dic 2026): `GET /api/actividades/pendientes` (`listarPendientes`) — actividades **agendadas** (fecha > creadoEn + 5 min) con responsable y `resultado` null, de −30 a +30 días, con `atrasada`. Gerencia/JV ven todas (filtro `usuarioId`), vendedor solo las suyas. Pestaña **Pendientes** (por defecto) en `pages/visitas/Visitas.jsx`: filtro responsable, Todas / Atrasadas / Hoy, botón **Hecha** = `PATCH /leads/:leadId/actividades/:id { resultado: 'HECHO' }`. Incluye las tareas que deja Marcela (IA)
+- **Mi día** (dic 2026): `GET /api/actividades/mi-dia` → `datosMiDia` de `lib/asistente.js`; alimenta la pantalla Hoy del celular (ver "Vista celular")
 - **NO confundir con Recordatorios** — las actividades son la fuente de verdad
 
 ### NOTAS — anidado en `/api/leads/:leadId/interacciones`
@@ -699,9 +700,15 @@ Informe didáctico de pauta/redes/web con embudo hasta la venta. Spec completa: 
 
 ### Vista celular (< 768 px) — dic-2026
 - **Global (`index.css`, bloque "Vista celular")**: tablas con desplazamiento lateral, modales/drawers ≤ ancho de pantalla, tarjetas compactas, encabezados de Card que bajan los botones, inputs a 16 px (sin zoom en iPhone). Clases utilitarias: `grid-movil-1` / `grid-movil-2` (rejillas inline que caen a 1–2 columnas), `acciones-scroll-movil` (fila de botones deslizable), `barra-inferior-movil` + `con-barra-inferior` (barra fija abajo).
-- **Layout**: en celular no se monta el Sider; botón ☰ abre el menú en Drawer (antes el botón estaba oculto y no se podía navegar). Header compacto, "Modo reunión" solo ícono.
+- **App en el celular (17-dic, 2ª vuelta, patrones de Pipedrive/HubSpot mobile)**:
+  - **Barra de pestañas abajo** (`components/movil/TabsMovil.jsx`): Hoy · Leads · **+** (nuevo lead) · Visitas · Más (abre el menú completo). Respeta `modulosVisibles`. Globo en "Hoy" = visitas de hoy sin resultado + calientes + tareas atrasadas. No se muestra en pantallas de detalle (`/leads/:id`, `/ventas/:id`, `/cotizaciones/*`), que llevan **flecha atrás** en el header; en las demás el header muestra el logo BP (→ Hoy). El widget de calendario del header no va en celular (está la pestaña Visitas).
+  - **Pantalla Hoy** (`pages/hoy/Hoy.jsx`, ruta `/hoy`, inicio en celular: `/` y el login llevan ahí): saludo + 3 contadores; secciones Visitas de hoy (Cómo llegar → Google Maps con la dirección del edificio / Entrar si es online con enlace; si ya pasó, Asistió / No asistió), Clientes calientes, Tareas (Llamar o WhatsApp + Hecha), Leads nuevos sin contactar (NUEVO/REACTIVADO asignados), Visitas sin resultado. Datos: `GET /api/actividades/mi-dia` → `lib/asistente.js: datosMiDia(usuario)` (la misma consulta que usa la herramienta `mi_dia` del asistente IA; siempre lo propio del usuario).
+  - **Hoja de llamada** (`components/movil/HojaLlamada.jsx`, usada en Hoy y en la barra de la ficha): "Llamar" abre el marcador y deja abierta la hoja; al volver: Contestó / No contestó / Buzón de voz / Que llame después → "¿Volver a llamar?" (Nada / Hoy más tarde = +2 h / Mañana / En 3 días / En una semana, 10:00 saltando fin de semana) + nota → crea la Actividad LLAMADA con resultado y, si corresponde, la tarea futura "📞 Volver a llamar"; si venía de una tarea la marca HECHO.
+  - **Nuevo lead** (`components/ModalNuevoLead.jsx`, sacado de Leads.jsx; único formulario): en celular es hoja inferior con un campo por fila, teclado de teléfono, origen por defecto "Visita directa", y al crear abre la ficha.
+  - **Instalar app**: botón en el menú del celular (`hooks/useInstalarApp.js`: usa `beforeinstallprompt` en Android; en iPhone o si el navegador no avisa, muestra los pasos).
+- **Layout**: en celular no se monta el Sider; el menú completo sale en Drawer desde "Más". "Modo reunión" solo ícono.
 - **Leads**: parte en *Lista* como tarjetas (tocar → ficha; "Ver más" de a 30). Filtros en panel inferior. Kanban: una etapa por pantalla con imán; arrastrar = mantener presionada la tarjeta ~¼ s (TouchSensor).
-- **Ficha del lead**: barra fija abajo con WhatsApp / Llamar (panel con botón para marcar + No contestó/Contestó) / Marcela (gerente) / Actividad / Visita / Etapa. Se oculta la tarjeta Pipeline.
+- **Ficha del lead**: sin miga de pan; barra fija abajo con WhatsApp / Llamar (hoja de llamada)  / Marcela (gerente) / Actividad / Visita / Etapa. Se oculta la tarjeta Pipeline.
 - **Visitas**: Pendientes y Lista como tarjetas (botón Llamar y Hecha); Calendario se muestra como agenda por día.
 - **PWA**: `manifest.webmanifest` + íconos (`icon-192/512.png`, `apple-touch-icon.png`) → "Agregar a pantalla de inicio" abre el CRM como app.
 - Pendiente (fase 2): Ventas/VentaDetalle, Inventario, Cotizador, Comisiones, Reportes y Rrss solo tienen los arreglos globales (tablas deslizables), no vista propia.
@@ -731,5 +738,5 @@ Informe didáctico de pauta/redes/web con embudo hasta la venta. Spec completa: 
 
 ---
 
-*Última actualización: 17 Diciembre 2026 — vista celular (ver "Vista celular" en Componentes reutilizables)*
+*Última actualización: 17 Diciembre 2026 — app en el celular: pestañas, pantalla Hoy, hoja de llamada (ver "Vista celular")*
 *Actualizar este archivo después de cada cambio significativo.*

@@ -57,17 +57,23 @@ function parsearFechaChile(s) {
 }
 
 // ─── Herramientas de LECTURA ─────────────────────────────────────
-async function miDia(usuario) {
+// Datos crudos de "mi día" (fechas como Date). Los usan el asistente (miDia, en texto
+// para el LLM) y la pantalla "Hoy" del celular (GET /api/actividades/mi-dia).
+async function datosMiDia(usuario) {
   const ahora = new Date()
   const hoy0 = inicioDiaChile(ahora)
   const manana0 = new Date(hoy0.getTime() + DIA_MS)
   const hace30 = new Date(ahora.getTime() - 30 * DIA_MS)
-  const incLead = { lead: { select: { id: true, etapa: true, contacto: { select: { nombre: true, apellido: true, telefono: true } } } } }
+  const contacto = { select: { nombre: true, apellido: true, telefono: true } }
+  const incLead = { lead: { select: { id: true, etapa: true, contacto } } }
+  const incVisita = { ...incLead, edificio: { select: { nombre: true, direccion: true, comuna: true } } }
 
-  const [reunionesHoy, reunionesSinResultado, tareas] = await Promise.all([
-    prisma.visita.findMany({ where: { vendedorId: usuario.id, fechaHora: { gte: hoy0, lt: manana0 } }, include: incLead, orderBy: { fechaHora: 'asc' } }),
-    prisma.visita.findMany({ where: { vendedorId: usuario.id, resultado: null, fechaHora: { gte: hace30, lt: ahora } }, include: incLead, orderBy: { fechaHora: 'desc' }, take: 15 }),
+  const [reunionesHoy, reunionesSinResultado, tareas, nuevos] = await Promise.all([
+    prisma.visita.findMany({ where: { vendedorId: usuario.id, fechaHora: { gte: hoy0, lt: manana0 } }, include: incVisita, orderBy: { fechaHora: 'asc' } }),
+    prisma.visita.findMany({ where: { vendedorId: usuario.id, resultado: null, fechaHora: { gte: hace30, lt: ahora } }, include: incVisita, orderBy: { fechaHora: 'desc' }, take: 15 }),
     prisma.actividad.findMany({ where: { usuarioId: usuario.id, resultado: null, fecha: { gte: hace30, lt: manana0 } }, include: incLead, orderBy: { fecha: 'asc' } }),
+    // Leads asignados que todavía nadie contactó
+    prisma.lead.findMany({ where: { vendedorId: usuario.id, etapa: { in: ['NUEVO', 'REACTIVADO'] } }, select: { id: true, etapa: true, campana: true, creadoEn: true, contacto }, orderBy: { creadoEn: 'desc' }, take: 20 }),
   ])
   // Solo tareas AGENDADAS (fecha posterior a su creación), igual que /actividades/pendientes
   const pendientes = tareas.filter(a => a.fecha.getTime() - a.creadoEn.getTime() > 5 * 60_000)
@@ -90,21 +96,37 @@ async function miDia(usuario) {
       where: { leadId: n.referenciaId, usuarioId: usuario.id, fecha: { gt: n.creadoEn }, NOT: { descripcion: { startsWith: 'Cita' } } },
       select: { id: true },
     })
-    if (!tocado) calientes.push({ lead_id: n.referenciaId, aviso: corto(n.mensaje, 140), avisado: txtFecha(n.creadoEn) })
+    if (!tocado) calientes.push({ leadId: n.referenciaId, aviso: n.mensaje, avisadoEn: n.creadoEn })
     if (calientes.length >= 10) break
   }
+  const leadsCalientes = calientes.length
+    ? await prisma.lead.findMany({ where: { id: { in: calientes.map(c => c.leadId) } }, select: { id: true, etapa: true, contacto } })
+    : []
+  const porId = new Map(leadsCalientes.map(l => [l.id, l]))
 
+  return {
+    ahora,
+    reunionesHoy,
+    reunionesSinResultado,
+    tareas: pendientes,
+    calientes: calientes.filter(c => porId.has(c.leadId)).map(c => ({ ...c, lead: porId.get(c.leadId) })),
+    nuevos,
+  }
+}
+
+async function miDia(usuario) {
+  const d = await datosMiDia(usuario)
   const fila = (v) => ({ visita_id: v.id, lead_id: v.lead.id, cliente: nombreDe(v.lead.contacto), telefono: v.lead.contacto.telefono, cuando: txtFecha(v.fechaHora), tipo: v.tipo, resultado: v.resultado })
   return {
-    ahora: txtFecha(ahora),
-    reuniones_hoy: reunionesHoy.map(fila),
-    reuniones_pasadas_sin_resultado: reunionesSinResultado.map(fila),
-    tareas_pendientes: pendientes.slice(0, 20).map(a => ({
+    ahora: txtFecha(d.ahora),
+    reuniones_hoy: d.reunionesHoy.map(fila),
+    reuniones_pasadas_sin_resultado: d.reunionesSinResultado.map(fila),
+    tareas_pendientes: d.tareas.slice(0, 20).map(a => ({
       actividad_id: a.id, lead_id: a.lead.id, cliente: nombreDe(a.lead.contacto), telefono: a.lead.contacto.telefono,
-      tipo: a.tipo, para: txtFecha(a.fecha), atrasada: a.fecha < ahora, que: corto(a.descripcion, 160),
+      tipo: a.tipo, para: txtFecha(a.fecha), atrasada: a.fecha < d.ahora, que: corto(a.descripcion, 160),
     })),
-    tareas_pendientes_total: pendientes.length,
-    leads_calientes_sin_tocar: calientes,
+    tareas_pendientes_total: d.tareas.length,
+    leads_calientes_sin_tocar: d.calientes.map(c => ({ lead_id: c.leadId, aviso: corto(c.aviso, 140), avisado: txtFecha(c.avisadoEn) })),
   }
 }
 
@@ -491,4 +513,4 @@ async function conversar(usuario, historial, { observador = null } = {}) {
   return { respuesta: 'Me enredé con esa consulta. ¿La puedes hacer más simple?', propuestas: nuevas, tokens }
 }
 
-module.exports = { habilitado, usuarioParaSimular, vendedoresSimulables, conversar, confirmar, HERRAMIENTAS, parsearFechaChile, _propuestas: propuestas, guardarPropuesta }
+module.exports = { datosMiDia, habilitado, usuarioParaSimular, vendedoresSimulables, conversar, confirmar, HERRAMIENTAS, parsearFechaChile, _propuestas: propuestas, guardarPropuesta }

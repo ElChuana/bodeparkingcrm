@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { Layout as AntLayout, Button, Drawer } from 'antd'
+import { Layout as AntLayout, Button, Drawer, Modal } from 'antd'
 import {
   DashboardOutlined, AppstoreOutlined, TeamOutlined,
   ShoppingOutlined, AuditOutlined, CreditCardOutlined,
   DollarOutlined, TagOutlined, CarOutlined, KeyOutlined,
   BarChartOutlined, UserSwitchOutlined, ThunderboltOutlined,
-  MenuOutlined, LogoutOutlined, CalendarOutlined, PercentageOutlined, ApiOutlined, SettingOutlined,
-  BellOutlined, FileTextOutlined, MailOutlined, FundOutlined, PhoneOutlined
+  LogoutOutlined, CalendarOutlined, PercentageOutlined, ApiOutlined, SettingOutlined,
+  BellOutlined, FileTextOutlined, MailOutlined, FundOutlined, PhoneOutlined,
+  ArrowLeftOutlined, HomeOutlined, DownloadOutlined
 } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
 import api from '../services/api'
@@ -18,12 +19,16 @@ import UFDisplay from './UFDisplay'
 import BuscadorUniversal from './BuscadorUniversal'
 import AsistenteChat from './AsistenteChat'
 import useIsMobile from '../hooks/useIsMobile'
+import useInstalarApp from '../hooks/useInstalarApp'
+import TabsMovil from './movil/TabsMovil'
+import ModalNuevoLead from './ModalNuevoLead'
 
 const { Sider, Header, Content } = AntLayout
 
 function SidebarContent({ selectedKey, onNavigate }) {
   const { usuario, logout } = useAuth()
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
 
   const { data: solicitudesPendientes = [] } = useQuery({
     queryKey: ['solicitudes-descuento-pendientes-nav'],
@@ -39,6 +44,7 @@ function SidebarContent({ selectedKey, onNavigate }) {
     {
       label: 'General',
       items: [
+        ...(isMobile ? [{ key: '/hoy', label: 'Hoy', icon: <HomeOutlined />, roles: null, modulo: null }] : []),
         { key: '/dashboard',  label: 'Dashboard',   icon: <DashboardOutlined />, roles: null,                              modulo: 'dashboard' },
         { key: '/inventario', label: 'Inventario',  icon: <AppstoreOutlined />,  roles: ['GERENTE','JEFE_VENTAS'],          modulo: 'inventario' },
         { key: '/leads',          label: 'Leads',          icon: <TeamOutlined />,   roles: null,                     modulo: 'leads' },
@@ -107,7 +113,7 @@ function SidebarContent({ selectedKey, onNavigate }) {
         {NAV_SECTIONS.map(section => {
           const modulosActivos = usuario?.modulosVisibles || []
           const visibles = section.items.filter(item => {
-            if (modulosActivos.length > 0) return modulosActivos.includes(item.modulo)
+            if (modulosActivos.length > 0) return item.modulo === null || modulosActivos.includes(item.modulo)
             return !item.roles || item.roles.includes(usuario?.rol)
           })
           if (!visibles.length) return null
@@ -151,6 +157,8 @@ function SidebarContent({ selectedKey, onNavigate }) {
         })}
       </div>
 
+      {isMobile && <BotonInstalar />}
+
       {/* Usuario */}
       <div style={{ padding: '10px 12px', borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', gap: 8 }}>
         <div style={{
@@ -183,6 +191,37 @@ function SidebarContent({ selectedKey, onNavigate }) {
           style={{ color: '#cbd5e1', padding: '0 4px', minWidth: 0 }}
         />
       </div>
+    </div>
+  )
+}
+
+// "Instalar app" en el menú del celular: Android con el aviso del navegador,
+// iPhone (y Android si el navegador no avisa) con los pasos a mano
+function BotonInstalar() {
+  const { puedeInstalar, instalar, instalada, ios } = useInstalarApp()
+  const [ayuda, setAyuda] = useState(false)
+  if (instalada) return null
+  return (
+    <div style={{ padding: '8px 12px 0' }}>
+      <Button block icon={<DownloadOutlined />} className="btn-movil" onClick={() => (puedeInstalar ? instalar() : setAyuda(true))}>
+        Instalar app en el teléfono
+      </Button>
+      <Modal open={ayuda} onCancel={() => setAyuda(false)} footer={null} title="Instalar BodeParking CRM" centered>
+        {ios ? (
+          <ol style={{ paddingLeft: 20, fontSize: 15, lineHeight: 1.7 }}>
+            <li>Abre el CRM en <b>Safari</b>.</li>
+            <li>Toca el botón <b>Compartir</b> (cuadrado con flecha hacia arriba).</li>
+            <li>Elige <b>Agregar a inicio</b> y toca <b>Agregar</b>.</li>
+          </ol>
+        ) : (
+          <ol style={{ paddingLeft: 20, fontSize: 15, lineHeight: 1.7 }}>
+            <li>Abre el CRM en <b>Chrome</b>.</li>
+            <li>Toca el menú <b>⋮</b> arriba a la derecha.</li>
+            <li>Elige <b>Instalar app</b> o <b>Agregar a pantalla principal</b>.</li>
+          </ol>
+        )}
+        <div style={{ fontSize: 13, color: '#64748b' }}>Queda un ícono "BP" en tu pantalla que abre el CRM como app, sin la barra del navegador.</div>
+      </Modal>
     </div>
   )
 }
@@ -225,9 +264,15 @@ export default function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [nuevoLead, setNuevoLead] = useState(false)
   const isMobile = useIsMobile()
 
   const selectedKey = '/' + location.pathname.split('/')[1]
+  // Pantallas "de detalle" en el celular: flecha atrás arriba y sin pestañas abajo
+  // (la ficha del lead tiene su propia barra de acciones)
+  const esDetalle = /^\/(leads|ventas)\/\d+|^\/cotizaciones\//.test(location.pathname)
+  const conTabs = isMobile && !esDetalle
+  const volver = () => (window.history.length > 1 ? navigate(-1) : navigate('/hoy'))
 
   const handleNavigate = (key) => {
     navigate(key)
@@ -253,7 +298,7 @@ export default function Layout() {
           placement="left"
           open={mobileOpen}
           onClose={() => setMobileOpen(false)}
-          width={264}
+          size={264}
           styles={{ body: { padding: 0 }, header: { display: 'none' } }}
         >
           <SidebarContent selectedKey={selectedKey} onNavigate={handleNavigate} />
@@ -275,30 +320,47 @@ export default function Layout() {
           top: 0,
           zIndex: 100,
         }}>
-          {isMobile && (
+          {isMobile && (esDetalle ? (
             <Button
               type="text"
-              icon={<MenuOutlined style={{ fontSize: 18 }} />}
-              onClick={() => setMobileOpen(true)}
-              aria-label="Abrir menú"
-              style={{ width: 40, height: 40, flexShrink: 0 }}
+              icon={<ArrowLeftOutlined style={{ fontSize: 18 }} />}
+              onClick={volver}
+              aria-label="Volver"
+              style={{ width: 44, height: 44, flexShrink: 0 }}
             />
-          )}
+          ) : (
+            <div
+              onClick={() => navigate('/hoy')}
+              role="link"
+              aria-label="Ir a Hoy"
+              style={{
+                width: 32, height: 32, borderRadius: 8, margin: '0 6px 0 4px', flexShrink: 0, cursor: 'pointer',
+                background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)', color: '#fff', fontSize: 12, fontWeight: 800,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
+                fontFamily: "'Plus Jakarta Sans', sans-serif",
+              }}
+            >BP</div>
+          ))}
           <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center', padding: isMobile ? 0 : '0 16px' }}>
             <BuscadorUniversal />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 2 : 6, flexShrink: 0 }}>
             <BotonModoReunion />
-            <CalendarioWidget />
+            {!isMobile && <CalendarioWidget />}
             <NotificacionesBadge />
           </div>
         </Header>
 
         {/* Content */}
-        <Content style={{ padding: isMobile ? '12px' : '24px', background: '#f0f4f8', minHeight: 'calc(100vh - 52px)', minWidth: 0 }}>
+        <Content
+          className={conTabs ? 'con-tabs-movil' : undefined}
+          style={{ padding: isMobile ? '12px' : '24px', background: '#f0f4f8', minHeight: 'calc(100vh - 52px)', minWidth: 0 }}
+        >
           <Outlet />
         </Content>
         <AsistenteChat />
+        {conTabs && <TabsMovil onNuevo={() => setNuevoLead(true)} onMas={() => setMobileOpen(true)} />}
+        {isMobile && <ModalNuevoLead open={nuevoLead} onClose={() => setNuevoLead(false)} />}
       </AntLayout>
     </AntLayout>
   )

@@ -25,6 +25,7 @@ import { ETAPA_COLOR, ETAPA_LABEL, MOTIVO_PERDIDA_LABEL, MOTIVO_PERDIDA_OPTIONS 
 import ModalPerdido from '../../components/ModalPerdido'
 import BotonFavorito from '../../components/BotonFavorito'
 import useIsMobile from '../../hooks/useIsMobile'
+import ModalNuevoLead, { ORIGEN_OPTIONS } from '../../components/ModalNuevoLead'
 
 const { Title, Text } = Typography
 const { RangePicker } = DatePicker
@@ -45,13 +46,6 @@ const TIPO_LABEL = {
   REUNION: 'Reunión', REUNION_COMERCIAL: 'Reunión comercial', OTRO: 'Otra', NOTA: 'Nota',
 }
 
-const ORIGEN_OPTIONS = [
-  { value: 'INSTAGRAM', label: 'Instagram' }, { value: 'GOOGLE', label: 'Google' },
-  { value: 'REFERIDO', label: 'Referido' }, { value: 'BROKER', label: 'Broker' },
-  { value: 'VISITA_DIRECTA', label: 'Visita directa' }, { value: 'WEB', label: 'Web' },
-  { value: 'META', label: 'Meta' }, { value: 'ORIGEN', label: 'Origen' },
-  { value: 'OTRO', label: 'Otro' },
-]
 
 // ─── Panel de filtros ────────────────────────────────────────────
 function FiltrosLeads({ filtros, onChange, vendedores, edificios, esGerenciaOJV, vista }) {
@@ -1026,80 +1020,6 @@ function ListaMovil({ leads, isLoading }) {
   )
 }
 
-// ─── Modal nuevo lead ───────────────────────────────────────────
-function ModalNuevoLead({ open, onClose }) {
-  const qc = useQueryClient()
-  const { usuario } = useAuth()
-  const [form] = Form.useForm()
-  const { message } = App.useApp()
-
-  const { data: vendedores = [] } = useQuery({
-    queryKey: ['usuarios-vendedores'],
-    queryFn: () => api.get('/usuarios').then(r => r.data.filter(u =>
-      ['VENDEDOR', 'BROKER_EXTERNO', 'JEFE_VENTAS'].includes(u.rol)
-    )),
-    enabled: ['GERENTE', 'JEFE_VENTAS'].includes(usuario?.rol)
-  })
-
-  const crear = useMutation({
-    mutationFn: async (data) => {
-      const contacto = await api.post('/contactos', {
-        nombre: data.nombre, apellido: data.apellido,
-        telefono: data.telefono, email: data.email, origen: data.origen
-      })
-      return api.post('/leads', { contactoId: contacto.data.id, vendedorId: data.vendedorId || undefined, notas: data.notas, campana: data.campana || undefined })
-    },
-    onSuccess: () => {
-      message.success('Lead creado')
-      qc.invalidateQueries({ queryKey: ['leads-kanban'] })
-      qc.invalidateQueries({ queryKey: ['leads'] })
-      onClose()
-      form.resetFields()
-    },
-    onError: err => message.error(err.response?.data?.error || 'Error al crear lead')
-  })
-
-  return (
-    <Modal title="Nuevo Lead" open={open} onCancel={onClose}
-      onOk={() => form.validateFields().then(crear.mutate)}
-      okText="Crear Lead" cancelText="Cancelar" confirmLoading={crear.isPending}>
-      <Form form={form} layout="vertical" style={{ marginTop: 16 }} initialValues={{ origen: 'OTRO' }}>
-        <Space.Compact style={{ width: '100%' }}>
-          <Form.Item name="nombre" label="Nombre" rules={[{ required: true }]} style={{ width: '50%', marginBottom: 12 }}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="apellido" label="Apellido" rules={[{ required: true }]} style={{ width: '50%', marginBottom: 12 }}>
-            <Input />
-          </Form.Item>
-        </Space.Compact>
-        <Space.Compact style={{ width: '100%' }}>
-          <Form.Item name="telefono" label="Teléfono" style={{ width: '50%', marginBottom: 12 }}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="email" label="Email" style={{ width: '50%', marginBottom: 12 }}>
-            <Input type="email" />
-          </Form.Item>
-        </Space.Compact>
-        <Space.Compact style={{ width: '100%' }}>
-          <Form.Item name="origen" label="Origen" style={{ width: '50%', marginBottom: 12 }}>
-            <Select options={ORIGEN_OPTIONS} />
-          </Form.Item>
-          <Form.Item name="campana" label="Campaña" style={{ width: '50%', marginBottom: 12 }}>
-            <Input placeholder="Ej: Google Ads Marzo" />
-          </Form.Item>
-        </Space.Compact>
-        {['GERENTE', 'JEFE_VENTAS'].includes(usuario?.rol) && (
-          <Form.Item name="vendedorId" label="Asignar a vendedor">
-            <Select placeholder="Sin asignar" allowClear
-              options={vendedores.map(v => ({ value: v.id, label: `${v.nombre} ${v.apellido}` }))} />
-          </Form.Item>
-        )}
-        <Form.Item name="notas" label="Notas"><Input /></Form.Item>
-      </Form>
-    </Modal>
-  )
-}
-
 // ─── Página principal ───────────────────────────────────────────
 export default function Leads() {
   const isMobile = useIsMobile()
@@ -1140,9 +1060,12 @@ export default function Leads() {
             style={{ marginLeft: 'auto' }}
           />
         )}
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalNuevo(true)}>
-          {isMobile ? 'Nuevo' : 'Nuevo Lead'}
-        </Button>
+        {/* En celular el "+" de la barra de abajo crea el lead */}
+        {!isMobile && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalNuevo(true)}>
+            Nuevo Lead
+          </Button>
+        )}
       </div>
 
       <div style={{ marginBottom: 12, display: isMobile ? 'none' : 'block' }}>

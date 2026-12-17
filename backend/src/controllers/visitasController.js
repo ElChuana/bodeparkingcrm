@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma')
 const { puedeAccederLead } = require('../lib/acceso')
+const { PIPELINE } = require('../lib/webinar')
 
 const listarPorLead = async (req, res) => {
   const { leadId } = req.params
@@ -122,11 +123,15 @@ const actualizarResultado = async (req, res) => {
       data: { resultado, notas }
     })
 
-    // Actualizar etapa a visita realizada
-    await prisma.lead.update({
-      where: { id: visita.leadId },
-      data: { etapa: 'VISITA_REALIZADA' }
-    })
+    // Pasa a VISITA_REALIZADA solo si asistió, y sin retroceder un lead que ya va más adelante
+    // (antes lo hacía también con NO_ASISTIO)
+    const lead = await prisma.lead.findUnique({ where: { id: visita.leadId }, select: { etapa: true } })
+    if (resultado === 'ASISTIO' && PIPELINE.indexOf(lead.etapa) < PIPELINE.indexOf('VISITA_REALIZADA')) {
+      await prisma.lead.update({
+        where: { id: visita.leadId },
+        data: { etapa: 'VISITA_REALIZADA' }
+      })
+    }
 
     await prisma.actividad.create({
       data: {

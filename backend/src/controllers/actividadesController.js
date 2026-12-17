@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma')
 const { notificarLead } = require('../lib/notifications')
 const { puedeAccederLead } = require('../lib/acceso')
+const { datosMiDia } = require('../lib/asistente')
 
 const TIPOS_VALIDOS = ['REUNION_COMERCIAL', 'LLAMADA', 'WHATSAPP', 'EMAIL', 'OTRO']
 
@@ -106,6 +107,16 @@ const eliminar = async (req, res) => {
   }
 }
 
+// Pantalla "Hoy" del celular: lo que el usuario tiene que hacer hoy (siempre lo propio)
+const miDia = async (req, res) => {
+  try {
+    res.json(await datosMiDia(req.usuario))
+  } catch (err) {
+    console.error('[mi-dia]', err)
+    res.status(500).json({ error: 'Error al obtener tu día.' })
+  }
+}
+
 const listarTodas = async (req, res) => {
   const esGerenciaOJV = ['GERENTE', 'JEFE_VENTAS'].includes(req.usuario.rol)
   const { desde, hasta, usuarioId } = req.query
@@ -187,4 +198,4 @@ const listarPendientes = async (req, res) => {
 }
 
 module.exports = {
-  listarPendientes, esTareaAgendada, listarPorLead, listarTodas, crear, actualizar, eliminar }
+  listarPendientes, esTareaAgendada, listarPorLead, listarTodas, crear, actualizar, eliminar, miDia }

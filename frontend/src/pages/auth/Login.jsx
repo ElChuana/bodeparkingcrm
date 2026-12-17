@@ -17,7 +17,7 @@ export default function Login() {
     setCargando(true)
     try {
       await login(values.email, values.password)
-      navigate('/dashboard')
+      navigate(window.matchMedia('(max-width: 767px)').matches ? '/hoy' : '/dashboard')
     } catch (err) {
       message.error(err.response?.data?.error || 'Error al iniciar sesión')
     } finally {

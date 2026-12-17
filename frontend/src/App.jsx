@@ -11,6 +11,7 @@ import Login from './pages/auth/Login'
 
 // Páginas: lazy → cada una en su propio chunk (Vite hace el split por ruta)
 const Dashboard = lazy(() => import('./pages/dashboard/Dashboard'))
+const Hoy = lazy(() => import('./pages/hoy/Hoy'))
 const Inventario = lazy(() => import('./pages/inventario/Inventario'))
 const Leads = lazy(() => import('./pages/leads/Leads'))
 const LeadDetalle = lazy(() => import('./pages/leads/LeadDetalle'))
@@ -53,6 +54,8 @@ function PageFallback() {
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30000 } }
 })
+
+const esCelular = () => window.matchMedia('(max-width: 767px)').matches
 
 function rutaDefault(usuario) {
   const modulos = usuario?.modulosVisibles
@@ -115,7 +118,9 @@ export default function App() {
                     <Layout />
                   </RutaProtegida>
                 }>
-                  <Route index element={<Navigate to="/leads" replace />} />
+                  {/* En el celular la app parte en "Hoy"; en el computador, en Leads */}
+                  <Route index element={<Navigate to={esCelular() ? '/hoy' : '/leads'} replace />} />
+                  <Route path="hoy"         element={<RutaProtegida><Hoy /></RutaProtegida>} />
                   <Route path="dashboard"   element={<RutaProtegida modulo="dashboard"><Dashboard /></RutaProtegida>} />
                   <Route path="inventario"  element={<RutaProtegida roles={['GERENTE','JEFE_VENTAS']} modulo="inventario"><Inventario /></RutaProtegida>} />
                   <Route path="leads"       element={<RutaProtegida modulo="leads"><Leads /></RutaProtegida>} />
