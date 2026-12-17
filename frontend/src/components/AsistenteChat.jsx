@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FloatButton, Drawer, Input, Button, Space, Typography, Tag, Spin, Tooltip, Select, Alert } from 'antd'
 import { RobotOutlined, SendOutlined, CheckOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons'
 import api from '../services/api'
+import useIsMobile from '../hooks/useIsMobile'
 
 const CLAVE = 'asistente-conversacion'
 const SUGERENCIAS = ['¿Qué tengo hoy?', '¿Qué tengo mañana?', '¿Qué reuniones me faltan por cerrar?', '¿Qué leads calientes no he tocado?']
@@ -79,6 +80,7 @@ export default function AsistenteChat() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [abierto, setAbierto] = useState(false)
+  const isMobile = useIsMobile()
   const [mensajes, setMensajes] = useState(leer)
   const [texto, setTexto] = useState('')
   const [pensando, setPensando] = useState(false)
@@ -133,7 +135,8 @@ export default function AsistenteChat() {
         icon={<RobotOutlined />}
         type="primary"
         tooltip="Asistente"
-        style={{ insetInlineEnd: 24, insetBlockEnd: 24, width: 52, height: 52 }}
+        // En celular sube para no tapar la barra de acciones de la ficha del lead
+        style={isMobile ? { insetInlineEnd: 14, insetBlockEnd: 90, width: 46, height: 46 } : { insetInlineEnd: 24, insetBlockEnd: 24, width: 52, height: 52 }}
         onClick={() => setAbierto(true)}
       />
       <Drawer

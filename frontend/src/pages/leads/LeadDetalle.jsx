@@ -11,9 +11,10 @@ import { useAuth } from '../../context/AuthContext'
 import { ETAPA_COLOR, ETAPA_LABEL, MOTIVO_PERDIDA_LABEL } from '../../components/ui'
 import ModalPerdido from '../../components/ModalPerdido'
 import BotonFavorito from '../../components/BotonFavorito'
+import useIsMobile from '../../hooks/useIsMobile'
 import {
   Card, Button, Tag, Modal, Form, Input, Select, Typography,
-  Space, Spin, Row, Col, Descriptions, App, DatePicker, Alert, Tabs, Avatar, Mentions, Tooltip, Popover, Popconfirm
+  Space, Spin, Row, Col, Descriptions, App, DatePicker, Alert, Tabs, Avatar, Mentions, Tooltip, Popover, Popconfirm, Drawer
 } from 'antd'
 import {
   PhoneOutlined, MailOutlined, MessageOutlined, CalendarOutlined,
@@ -256,7 +257,7 @@ function BotonMarcela({ lead }) {
             loading={llamar.isPending}
             icon={<RobotOutlined style={{ fontSize: 22 }} />}
             style={{
-              width: 48, height: 48,
+              width: 'var(--boton-accion, 48px)', height: 'var(--boton-accion, 48px)',
               background: tel ? '#7c3aed' : undefined, borderColor: tel ? '#7c3aed' : undefined, color: tel ? '#fff' : undefined,
               boxShadow: tel ? '0 4px 12px -2px #7c3aed88' : undefined
             }}
@@ -268,7 +269,7 @@ function BotonMarcela({ lead }) {
   )
 }
 
-function AccionesRapidas({ lead }) {
+function AccionesRapidas({ lead, enBarra = false }) {
   const { usuario } = useAuth()
   const qc = useQueryClient()
   const { message } = App.useApp()
@@ -308,6 +309,29 @@ function AccionesRapidas({ lead }) {
     })
   }
 
+  // En celular el registro de llamada abre como panel desde abajo: con un botón
+  // grande para marcar y los dos resultados al alcance del pulgar
+  const panelLlamada = (
+    <div>
+      {tel && (
+        <Button type="primary" size="large" block icon={<PhoneOutlined />} href={`tel:${tel}`} style={{ marginBottom: 12 }}>
+          Llamar a {tel}
+        </Button>
+      )}
+      <Input.TextArea
+        rows={3}
+        value={queDijo}
+        onChange={e => setQueDijo(e.target.value)}
+        placeholder="¿Qué dijo? (opcional)"
+        style={{ marginBottom: 12 }}
+      />
+      <div style={{ display: 'flex', gap: 10 }}>
+        <Button danger size="large" style={{ flex: 1 }} onClick={() => registrarLlamada(false)} loading={crear.isPending}>No contestó</Button>
+        <Button type="primary" size="large" style={{ flex: 1, background: '#16a34a' }} onClick={() => registrarLlamada(true)} loading={crear.isPending}>✓ Contestó</Button>
+      </div>
+    </div>
+  )
+
   const contenidoLlamada = (
     <div style={{ width: 260 }}>
       {tel && (
@@ -331,7 +355,7 @@ function AccionesRapidas({ lead }) {
   )
 
   return (
-    <Space size={10}>
+    <Space size={enBarra ? 8 : 10}>
       <Tooltip title="Enviar WhatsApp y registrar">
         <Button
           shape="circle"
@@ -340,12 +364,39 @@ function AccionesRapidas({ lead }) {
           onClick={registrarWhatsApp}
           loading={crear.isPending}
           style={{
-            width: 48, height: 48,
+            width: 'var(--boton-accion, 48px)', height: 'var(--boton-accion, 48px)',
             background: '#25D366', borderColor: '#25D366', color: '#fff',
             boxShadow: '0 4px 12px -2px #25D36688'
           }}
         />
       </Tooltip>
+      {enBarra ? (
+        <>
+          <Button
+            shape="circle"
+            size="large"
+            aria-label="Llamar y registrar"
+            icon={<PhoneOutlined style={{ fontSize: 22 }} />}
+            onClick={() => setPopLlamada(true)}
+            style={{
+              width: 'var(--boton-accion, 48px)', height: 'var(--boton-accion, 48px)',
+              background: '#1677ff', borderColor: '#1677ff', color: '#fff',
+              boxShadow: '0 4px 12px -2px #1677ff88'
+            }}
+          />
+          <Drawer
+            placement="bottom"
+            open={popLlamada}
+            onClose={() => setPopLlamada(false)}
+            title="Registrar llamada"
+            size="auto"
+            styles={{ body: { padding: 16 } }}
+            destroyOnHidden
+          >
+            {panelLlamada}
+          </Drawer>
+        </>
+      ) : (
       <Popover
         open={popLlamada}
         onOpenChange={setPopLlamada}
@@ -361,13 +412,14 @@ function AccionesRapidas({ lead }) {
             size="large"
             icon={<PhoneOutlined style={{ fontSize: 22 }} />}
             style={{
-              width: 48, height: 48,
+              width: 'var(--boton-accion, 48px)', height: 'var(--boton-accion, 48px)',
               background: '#1677ff', borderColor: '#1677ff', color: '#fff',
               boxShadow: '0 4px 12px -2px #1677ff88'
             }}
           />
         </Tooltip>
       </Popover>
+      )}
       {usuario?.rol === 'GERENTE' && <BotonMarcela lead={lead} />}
     </Space>
   )
@@ -1147,6 +1199,24 @@ function ModalEditarLead({ open, onClose, lead }) {
 
 
 // ─── Página principal ──────────────────────────────────────────────
+// Botón con ícono y texto debajo, para la barra de acciones del celular
+function BotonBarra({ icono, texto, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+        background: 'none', border: 'none', padding: '4px 2px', flex: 1, minWidth: 0,
+        color: '#334155', fontSize: 11, cursor: 'pointer',
+      }}
+    >
+      <span style={{ fontSize: 19, lineHeight: 1 }}>{icono}</span>
+      {texto}
+    </button>
+  )
+}
+
 export default function LeadDetalle() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -1164,6 +1234,7 @@ export default function LeadDetalle() {
 
   const qc = useQueryClient()
   const { message, modal } = App.useApp()
+  const isMobile = useIsMobile()
 
   const cambiarEtapa = useMutation({
     mutationFn: ({ etapa, motivoPerdidaCat, motivoPerdidaNota }) =>
@@ -1274,7 +1345,7 @@ export default function LeadDetalle() {
 
         {esVisita ? (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
               <Space wrap size={6}>
                 <Text strong style={{ fontSize: 13.5 }}>Visita {item.tipo}</Text>
                 {item.resultado === 'ASISTIO'
@@ -1327,19 +1398,19 @@ export default function LeadDetalle() {
   }
 
   return (
-    <div style={{ maxWidth: 960, margin: '0 auto' }}>
+    <div style={{ maxWidth: 960, margin: '0 auto' }} className={isMobile ? 'con-barra-inferior' : undefined}>
       {/* Breadcrumb */}
-      <Space style={{ marginBottom: 16 }}>
+      <Space style={{ marginBottom: isMobile ? 10 : 16 }}>
         <Button type="link" style={{ padding: 0 }} onClick={() => navigate('/leads')}>← Leads</Button>
         <Text type="secondary">/</Text>
         <Text type="secondary">{lead.contacto.nombre} {lead.contacto.apellido}</Text>
       </Space>
 
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <AccionesRapidas lead={lead} />
-          <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: isMobile ? 14 : 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+          {!isMobile && <AccionesRapidas lead={lead} />}
+          <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <Title level={4} style={{ margin: 0 }}>{lead.contacto.nombre} {lead.contacto.apellido}</Title>
               <BotonFavorito leadId={lead.id} />
@@ -1350,7 +1421,7 @@ export default function LeadDetalle() {
             </Space>
           </div>
         </div>
-        <Space wrap>
+        <Space wrap className="acciones-scroll-movil">
           <Button
             size="small"
             onClick={() => navigate(`/reunion/${id}`)}
@@ -1358,12 +1429,12 @@ export default function LeadDetalle() {
           >
             Modo reunión
           </Button>
-          <Button size="small" onClick={() => setModalInteraccion(true)}>+ Actividad</Button>
-          <Button size="small" icon={<CalendarOutlined />} onClick={() => setModalVisita(true)}>Agendar visita</Button>
+          {!isMobile && <Button size="small" onClick={() => setModalInteraccion(true)}>+ Actividad</Button>}
+          {!isMobile && <Button size="small" icon={<CalendarOutlined />} onClick={() => setModalVisita(true)}>Agendar visita</Button>}
           <Button size="small" icon={<FileTextOutlined />} onClick={() => navigate(`/cotizaciones/nueva?leadId=${id}`)}>
             Nueva cotización
           </Button>
-          <Button size="small" icon={<ArrowRightOutlined />} onClick={() => setModalEtapa(true)}>Cambiar etapa</Button>
+          {!isMobile && <Button size="small" icon={<ArrowRightOutlined />} onClick={() => setModalEtapa(true)}>Cambiar etapa</Button>}
           {lead.ventas?.length === 1 && (
             <Button type="primary" size="small" icon={<ShoppingOutlined />} onClick={() => navigate(`/ventas/${lead.ventas[0].id}`)}>
               Ver Venta
@@ -1494,8 +1565,8 @@ export default function LeadDetalle() {
               </Card>
             )}
 
-            {/* Pipeline */}
-            <Card size="small" title="Pipeline">
+            {/* Pipeline (en celular sobra: la etapa ya está en el encabezado) */}
+            {!isMobile && <Card size="small" title="Pipeline">
               {ETAPAS_PIPELINE.filter(e => e !== 'PERDIDO').map(etapa => {
                 const indiceActual = ETAPAS_PIPELINE.indexOf(lead.etapa)
                 const i = ETAPAS_PIPELINE.indexOf(etapa)
@@ -1519,7 +1590,7 @@ export default function LeadDetalle() {
                   {lead.perdidaAutomatica && <Tag color="blue" style={{ fontSize: 11, margin: 0 }}>🤖 Auto</Tag>}
                 </div>
               )}
-            </Card>
+            </Card>}
           </Space>
         </Col>
 
@@ -1700,6 +1771,14 @@ export default function LeadDetalle() {
           />
         </Col>
       </Row>
+      {isMobile && (
+        <div className="barra-inferior-movil">
+          <AccionesRapidas lead={lead} enBarra />
+          <BotonBarra icono={<PlusOutlined />} texto="Actividad" onClick={() => setModalInteraccion(true)} />
+          <BotonBarra icono={<CalendarOutlined />} texto="Visita" onClick={() => setModalVisita(true)} />
+          <BotonBarra icono={<ArrowRightOutlined />} texto="Etapa" onClick={() => setModalEtapa(true)} />
+        </div>
+      )}
       <ModalCambiarEtapa   open={modalEtapa}          onClose={() => setModalEtapa(false)}          lead={lead} onPerdido={() => setModalPerdido(true)} />
       <ModalPerdido
         open={modalPerdido}

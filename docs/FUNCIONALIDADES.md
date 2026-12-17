@@ -695,6 +695,16 @@ Informe didáctico de pauta/redes/web con embudo hasta la venta. Spec completa: 
 | `Layout.jsx` | Wrapper con sidebar + header; incluye `BotonModoReunion` |
 | `ui.jsx` | ETAPA_COLOR, ETAPA_LABEL y constantes UI compartidas |
 | `FormasPago.jsx` | `EditorFormasPago` (checkboxes + monto por forma en UF o en pesos y control contra el total), `DetalleFormasPago`, `resumenFormasPago`, `cuotasDelBeneficio` — usado en VentaDetalle, Ventas y el modal de convertir cotización |
+| `hooks/useIsMobile.js` | `true` bajo 768 px (matchMedia, sin parpadeo). Base de la vista celular |
+
+### Vista celular (< 768 px) — dic-2026
+- **Global (`index.css`, bloque "Vista celular")**: tablas con desplazamiento lateral, modales/drawers ≤ ancho de pantalla, tarjetas compactas, encabezados de Card que bajan los botones, inputs a 16 px (sin zoom en iPhone). Clases utilitarias: `grid-movil-1` / `grid-movil-2` (rejillas inline que caen a 1–2 columnas), `acciones-scroll-movil` (fila de botones deslizable), `barra-inferior-movil` + `con-barra-inferior` (barra fija abajo).
+- **Layout**: en celular no se monta el Sider; botón ☰ abre el menú en Drawer (antes el botón estaba oculto y no se podía navegar). Header compacto, "Modo reunión" solo ícono.
+- **Leads**: parte en *Lista* como tarjetas (tocar → ficha; "Ver más" de a 30). Filtros en panel inferior. Kanban: una etapa por pantalla con imán; arrastrar = mantener presionada la tarjeta ~¼ s (TouchSensor).
+- **Ficha del lead**: barra fija abajo con WhatsApp / Llamar (panel con botón para marcar + No contestó/Contestó) / Marcela (gerente) / Actividad / Visita / Etapa. Se oculta la tarjeta Pipeline.
+- **Visitas**: Pendientes y Lista como tarjetas (botón Llamar y Hecha); Calendario se muestra como agenda por día.
+- **PWA**: `manifest.webmanifest` + íconos (`icon-192/512.png`, `apple-touch-icon.png`) → "Agregar a pantalla de inicio" abre el CRM como app.
+- Pendiente (fase 2): Ventas/VentaDetalle, Inventario, Cotizador, Comisiones, Reportes y Rrss solo tienen los arreglos globales (tablas deslizables), no vista propia.
 
 ---
 
@@ -721,5 +731,5 @@ Informe didáctico de pauta/redes/web con embudo hasta la venta. Spec completa: 
 
 ---
 
-*Última actualización: 23 Junio 2026 — auditoría BBDD: índices/onDelete, uniques de negocio, montos en Decimal + serializador, enums de integridad*
+*Última actualización: 17 Diciembre 2026 — vista celular (ver "Vista celular" en Componentes reutilizables)*
 *Actualizar este archivo después de cada cambio significativo.*

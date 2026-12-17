@@ -733,7 +733,7 @@ function VistaLista({ edificios }) {
           </div>
         )
         return (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, marginBottom: 14 }}>
+          <div className="grid-movil-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, marginBottom: 14 }}>
             {card('Unidades', datos.length)}
             {card('Venta total', formatUF(totVenta), ufAPesos(totVenta) ? formatPesos(ufAPesos(totVenta)) : null)}
             {card('Compra total', formatUF(totCompra), ufAPesos(totCompra) ? formatPesos(ufAPesos(totCompra)) : null)}

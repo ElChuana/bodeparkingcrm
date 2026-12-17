@@ -41,7 +41,7 @@ export default function CalendarioWidget() {
   const diasOrdenados = Object.keys(grupos).sort()
 
   const content = (
-    <div style={{ width: 320 }}>
+    <div style={{ width: 320, maxWidth: 'calc(100vw - 40px)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text strong style={{ fontSize: 14 }}>Próximas visitas</Text>
         <Button type="link" size="small" style={{ padding: 0 }}

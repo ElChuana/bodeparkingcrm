@@ -115,7 +115,7 @@ export default function BuscadorUniversal() {
     <div ref={wrapperRef} style={{ position: 'relative', width: '100%', maxWidth: 460 }}>
       <Input
         prefix={cargando ? <Spin size="small" /> : <SearchOutlined style={{ color: '#999' }} />}
-        placeholder="Buscar leads, unidades, ventas, contactos..."
+        placeholder="Buscar leads, unidades, ventas…"
         value={query}
         onChange={onChange}
         onFocus={() => query.trim().length >= 2 && setAbierto(true)}
@@ -125,7 +125,7 @@ export default function BuscadorUniversal() {
       />
 
       {mostrarDropdown && (
-        <div style={{
+        <div className="buscador-dropdown" style={{
           position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0,
           background: '#fff', borderRadius: 8, zIndex: 1100,
           boxShadow: '0 6px 24px rgba(0,0,0,0.12)',

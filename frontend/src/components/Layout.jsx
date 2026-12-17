@@ -17,6 +17,7 @@ import CalendarioWidget from './CalendarioWidget'
 import UFDisplay from './UFDisplay'
 import BuscadorUniversal from './BuscadorUniversal'
 import AsistenteChat from './AsistenteChat'
+import useIsMobile from '../hooks/useIsMobile'
 
 const { Sider, Header, Content } = AntLayout
 
@@ -120,6 +121,7 @@ function SidebarContent({ selectedKey, onNavigate }) {
                 return (
                   <div
                     key={item.key}
+                    className="nav-item"
                     onClick={() => onNavigate(item.key)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: 8,
@@ -191,6 +193,7 @@ function BotonModoReunion() {
   const navigate = useNavigate()
   const location = useLocation()
   const { usuario } = useAuth()
+  const isMobile = useIsMobile()
 
   if (!['GERENTE', 'JEFE_VENTAS', 'VENDEDOR', 'BROKER_EXTERNO'].includes(usuario?.rol)) return null
 
@@ -199,13 +202,14 @@ function BotonModoReunion() {
   return (
     <Button
       icon={<PresentationIcon />}
+      title="Modo reunión"
       onClick={() => navigate(enLead ? `/reunion/${enLead[1]}` : '/reunion')}
       style={{
         borderRadius: 999, borderColor: '#0091C3', color: '#0091C3',
         fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6,
       }}
     >
-      <span className="texto-modo-reunion">Modo reunión</span>
+      {!isMobile && <span className="texto-modo-reunion">Modo reunión</span>}
     </Button>
   )
 }
@@ -221,6 +225,7 @@ export default function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const isMobile = useIsMobile()
 
   const selectedKey = '/' + location.pathname.split('/')[1]
 
@@ -232,52 +237,57 @@ export default function Layout() {
   return (
     <AntLayout style={{ minHeight: '100vh' }}>
       {/* Desktop sidebar */}
-      <Sider
-        width={220}
-        style={{ background: '#fff', boxShadow: '2px 0 12px rgba(0,0,0,0.04)' }}
-        breakpoint="md"
-        collapsedWidth={0}
-        trigger={null}
-      >
-        <SidebarContent selectedKey={selectedKey} onNavigate={handleNavigate} />
-      </Sider>
+      {!isMobile && (
+        <Sider
+          width={220}
+          style={{ background: '#fff', boxShadow: '2px 0 12px rgba(0,0,0,0.04)' }}
+          trigger={null}
+        >
+          <SidebarContent selectedKey={selectedKey} onNavigate={handleNavigate} />
+        </Sider>
+      )}
 
       {/* Mobile drawer */}
-      <Drawer
-        placement="left"
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        width={220}
-        styles={{ body: { padding: 0 }, header: { display: 'none' } }}
-      >
-        <SidebarContent selectedKey={selectedKey} onNavigate={handleNavigate} />
-      </Drawer>
+      {isMobile && (
+        <Drawer
+          placement="left"
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          width={264}
+          styles={{ body: { padding: 0 }, header: { display: 'none' } }}
+        >
+          <SidebarContent selectedKey={selectedKey} onNavigate={handleNavigate} />
+        </Drawer>
+      )}
 
-      <AntLayout>
+      <AntLayout style={{ minWidth: 0 }}>
         {/* Header */}
         <Header style={{
           background: '#fff',
-          padding: '0 20px',
+          padding: isMobile ? '0 8px' : '0 20px',
           display: 'flex',
           alignItems: 'center',
-          gap: 10,
+          gap: isMobile ? 4 : 10,
           borderBottom: '1px solid #e2e8f0',
           height: 52,
+          lineHeight: '52px',
           position: 'sticky',
           top: 0,
           zIndex: 100,
         }}>
-          <Button
-            type="text"
-            icon={<MenuOutlined />}
-            onClick={() => setMobileOpen(true)}
-            className="mobile-menu-btn"
-            style={{ display: 'none' }}
-          />
-          <div style={{ flex: 1, display: 'flex', justifyContent: 'center', padding: '0 16px' }}>
+          {isMobile && (
+            <Button
+              type="text"
+              icon={<MenuOutlined style={{ fontSize: 18 }} />}
+              onClick={() => setMobileOpen(true)}
+              aria-label="Abrir menú"
+              style={{ width: 40, height: 40, flexShrink: 0 }}
+            />
+          )}
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center', padding: isMobile ? 0 : '0 16px' }}>
             <BuscadorUniversal />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 2 : 6, flexShrink: 0 }}>
             <BotonModoReunion />
             <CalendarioWidget />
             <NotificacionesBadge />
@@ -285,7 +295,7 @@ export default function Layout() {
         </Header>
 
         {/* Content */}
-        <Content style={{ padding: '24px', background: '#f0f4f8', minHeight: 'calc(100vh - 52px)' }}>
+        <Content style={{ padding: isMobile ? '12px' : '24px', background: '#f0f4f8', minHeight: 'calc(100vh - 52px)', minWidth: 0 }}>
           <Outlet />
         </Content>
         <AsistenteChat />

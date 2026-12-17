@@ -44,3 +44,66 @@ body {
   font-family: 'Inter', sans-serif;
   background: #f0f4f8;
 }
+
+/* ═══════════════════════ Vista celular (< 768 px) ═══════════════════════
+   Arreglos globales para que las pantallas pensadas para escritorio no se
+   rompan en el teléfono. Lo específico de cada página vive en su componente
+   (hook useIsMobile). */
+@media (max-width: 767px) {
+  /* Tablas: se deslizan hacia el lado en vez de aplastarse o salirse */
+  .ant-table-wrapper .ant-table-content,
+  .ant-table-wrapper .ant-table-body { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
+  .ant-table-wrapper .ant-table-content > table { min-width: 640px; }
+  .ant-table-wrapper .ant-table-pagination { flex-wrap: wrap; row-gap: 8px; }
+
+  /* Ventanas emergentes y paneles: nunca más anchos que la pantalla */
+  .ant-modal { max-width: calc(100vw - 16px) !important; margin: 8px auto !important; top: 8px !important; }
+  .ant-modal .ant-modal-content { padding: 16px 14px !important; }
+  .ant-drawer-content-wrapper { max-width: 100vw !important; }
+
+  /* Tarjetas y pestañas más compactas */
+  .ant-card .ant-card-body { padding: 12px !important; }
+  .ant-card-small > .ant-card-body { padding: 10px !important; }
+  .ant-card .ant-card-head { padding: 0 12px; }
+  .ant-tabs-nav { margin-bottom: 10px !important; }
+  .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: 18px !important; }
+  /* Título y botones de una tarjeta: los botones bajan si no caben */
+  .ant-card-head-wrapper { flex-wrap: wrap; row-gap: 6px; padding: 8px 0; }
+  .ant-card-head { min-height: 0; }
+  .ant-card-extra { margin-inline-start: 0 !important; max-width: 100%; }
+  .ant-card-extra .ant-space { flex-wrap: wrap; }
+
+  /* Rejillas armadas a mano que deben caer a una o dos columnas */
+  .grid-movil-1 { grid-template-columns: 1fr !important; }
+  .grid-movil-2 { grid-template-columns: 1fr 1fr !important; }
+
+  /* Fila de botones de acción: desliza en una línea en vez de apilar 3 filas */
+  .acciones-scroll-movil { flex-wrap: nowrap !important; overflow-x: auto; max-width: 100%; padding-bottom: 4px; scrollbar-width: none; }
+  .acciones-scroll-movil::-webkit-scrollbar { display: none; }
+
+  /* Kanban: una etapa casi a pantalla completa, con imán al deslizar */
+  .kanban-board { scroll-snap-type: x mandatory; gap: 10px; margin: 0 -12px; padding: 0 12px 16px; }
+  .kanban-col { min-width: 84vw; width: 84vw; scroll-snap-align: start; }
+  .kanban-col-body { max-height: calc(100dvh - 250px); }
+
+  /* Buscador del header: resultados a todo el ancho */
+  .buscador-dropdown { position: fixed !important; top: 56px !important; left: 8px !important; right: 8px !important; max-height: calc(100dvh - 72px) !important; }
+
+  /* Inputs a 16 px: evita que iPhone haga zoom al tocar un campo */
+  input, textarea, select, .ant-select-selection-search-input { font-size: 16px !important; }
+
+  /* Menú lateral: ítems del tamaño de un dedo */
+  .nav-item { padding: 11px 10px !important; font-size: 14px !important; }
+
+  /* Espacio para la barra de acciones fija de abajo */
+  .con-barra-inferior { padding-bottom: 84px; }
+}
+
+.barra-inferior-movil {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  --boton-accion: 42px;
+  background: #fff; border-top: 1px solid #e2e8f0;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+}

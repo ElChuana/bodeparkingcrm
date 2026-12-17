@@ -77,7 +77,7 @@ export default function NotificacionesBadge() {
   )
 
   const content = (
-    <div style={{ width: 340 }}>
+    <div style={{ width: 340, maxWidth: 'calc(100vw - 40px)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <Text strong>Notificaciones</Text>
         {sinLeer.length > 0 && (

@@ -14,7 +14,7 @@ import {
   UserSwitchOutlined, CloseOutlined, SwapOutlined
 } from '@ant-design/icons'
 import {
-  DndContext, PointerSensor, useSensor, useSensors,
+  DndContext, PointerSensor, MouseSensor, TouchSensor, useSensor, useSensors,
   DragOverlay, useDroppable, useDraggable, closestCenter
 } from '@dnd-kit/core'
 import { formatDistanceToNow, format } from 'date-fns'
@@ -24,6 +24,7 @@ import { useAuth } from '../../context/AuthContext'
 import { ETAPA_COLOR, ETAPA_LABEL, MOTIVO_PERDIDA_LABEL, MOTIVO_PERDIDA_OPTIONS } from '../../components/ui'
 import ModalPerdido from '../../components/ModalPerdido'
 import BotonFavorito from '../../components/BotonFavorito'
+import useIsMobile from '../../hooks/useIsMobile'
 
 const { Title, Text } = Typography
 const { RangePicker } = DatePicker
@@ -54,9 +55,123 @@ const ORIGEN_OPTIONS = [
 
 // ─── Panel de filtros ────────────────────────────────────────────
 function FiltrosLeads({ filtros, onChange, vendedores, edificios, esGerenciaOJV, vista }) {
+  const isMobile = useIsMobile()
+  const [panelAbierto, setPanelAbierto] = useState(false)
+  // En celular cada filtro ocupa el ancho completo del panel
+  const w = (px) => (isMobile ? '100%' : px)
+  const tam = isMobile ? 'middle' : 'small'
   const activeCount = [filtros.search, filtros.vendedorId, filtros.etapa, filtros.origen,
     filtros.edificioId, filtros.tipoUnidad, filtros.desde, filtros.sinActividad, filtros.campana
   ].filter(Boolean).length
+
+  const busqueda = (
+    <Input.Search
+      placeholder="Buscar nombre, email, teléfono..."
+      value={filtros.search || ''}
+      onChange={e => onChange({ ...filtros, search: e.target.value || undefined })}
+      allowClear size={isMobile ? 'middle' : 'small'}
+      style={{ width: w(240) }}
+    />
+  )
+
+  const resto = (
+    <>
+        {esGerenciaOJV && (
+          <Select
+            placeholder="Vendedor"
+            value={filtros.vendedorId}
+            onChange={v => onChange({ ...filtros, vendedorId: v })}
+            allowClear size={tam} style={{ width: w(160) }}
+            options={vendedores.map(v => ({ value: v.id, label: `${v.nombre} ${v.apellido}` }))}
+          />
+        )}
+        {vista === 'lista' && (
+          <Select
+            placeholder="Etapa"
+            value={filtros.etapa}
+            onChange={v => onChange({ ...filtros, etapa: v })}
+            allowClear size={tam} style={{ width: w(160) }}
+            options={Object.entries(ETAPA_LABEL).map(([k, v]) => ({ value: k, label: v }))}
+          />
+        )}
+        <Select
+          placeholder="Origen"
+          value={filtros.origen}
+          onChange={v => onChange({ ...filtros, origen: v })}
+          allowClear size={tam} style={{ width: w(140) }}
+          options={ORIGEN_OPTIONS}
+        />
+        <Select
+          placeholder="Edificio"
+          value={filtros.edificioId}
+          onChange={v => onChange({ ...filtros, edificioId: v })}
+          allowClear size={tam} style={{ width: w(150) }}
+          options={edificios.map(e => ({ value: e.id, label: e.nombre }))}
+        />
+        <Select
+          placeholder="Tipo unidad"
+          value={filtros.tipoUnidad}
+          onChange={v => onChange({ ...filtros, tipoUnidad: v })}
+          allowClear size={tam} style={{ width: w(140) }}
+          options={[{ value: 'BODEGA', label: 'Bodega' }, { value: 'ESTACIONAMIENTO', label: 'Estacionamiento' }]}
+        />
+        <Input
+          placeholder="Campaña"
+          value={filtros.campana || ''}
+          onChange={e => onChange({ ...filtros, campana: e.target.value || undefined })}
+          allowClear size={tam} style={{ width: w(160) }}
+        />
+        <DatePicker.RangePicker
+          placeholder={['Ingreso desde', 'hasta']}
+          size={tam} style={{ width: w(230) }}
+          value={filtros._rango || null}
+          onChange={(dates) => onChange({
+            ...filtros,
+            _rango: dates,
+            desde: dates?.[0]?.startOf('day').toISOString(),
+            hasta: dates?.[1]?.endOf('day').toISOString()
+          })}
+        />
+        {esGerenciaOJV && (
+          <InputNumber
+            placeholder="Días sin actividad"
+            value={filtros.sinActividad}
+            onChange={v => onChange({ ...filtros, sinActividad: v || undefined })}
+            min={1} max={365} size={tam} style={{ width: w(160) }}
+            addonAfter="días"
+          />
+        )}
+    </>
+  )
+
+  if (isMobile) {
+    return (
+      <>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{busqueda}</div>
+          <Button icon={<FilterOutlined />} onClick={() => setPanelAbierto(true)} type={activeCount > 0 ? 'primary' : 'default'} ghost={activeCount > 0}>
+            {activeCount > 0 ? activeCount : ''}
+          </Button>
+        </div>
+        <Drawer
+          placement="bottom"
+          open={panelAbierto}
+          onClose={() => setPanelAbierto(false)}
+          size="auto"
+          title="Filtros"
+          extra={activeCount > 0 && <Button type="link" onClick={() => onChange({})}>Limpiar</Button>}
+          styles={{ body: { padding: 16 } }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {resto}
+            <Button type="primary" block size="large" onClick={() => setPanelAbierto(false)} style={{ marginTop: 6 }}>
+              Ver resultados
+            </Button>
+          </div>
+        </Drawer>
+      </>
+    )
+  }
 
   return (
     <Card
@@ -77,78 +192,8 @@ function FiltrosLeads({ filtros, onChange, vendedores, edificios, esGerenciaOJV,
         )}
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <Input.Search
-          placeholder="Buscar nombre, email, teléfono..."
-          value={filtros.search || ''}
-          onChange={e => onChange({ ...filtros, search: e.target.value || undefined })}
-          allowClear size="small"
-          style={{ width: 240 }}
-        />
-        {esGerenciaOJV && (
-          <Select
-            placeholder="Vendedor"
-            value={filtros.vendedorId}
-            onChange={v => onChange({ ...filtros, vendedorId: v })}
-            allowClear size="small" style={{ width: 160 }}
-            options={vendedores.map(v => ({ value: v.id, label: `${v.nombre} ${v.apellido}` }))}
-          />
-        )}
-        {vista === 'lista' && (
-          <Select
-            placeholder="Etapa"
-            value={filtros.etapa}
-            onChange={v => onChange({ ...filtros, etapa: v })}
-            allowClear size="small" style={{ width: 160 }}
-            options={Object.entries(ETAPA_LABEL).map(([k, v]) => ({ value: k, label: v }))}
-          />
-        )}
-        <Select
-          placeholder="Origen"
-          value={filtros.origen}
-          onChange={v => onChange({ ...filtros, origen: v })}
-          allowClear size="small" style={{ width: 140 }}
-          options={ORIGEN_OPTIONS}
-        />
-        <Select
-          placeholder="Edificio"
-          value={filtros.edificioId}
-          onChange={v => onChange({ ...filtros, edificioId: v })}
-          allowClear size="small" style={{ width: 150 }}
-          options={edificios.map(e => ({ value: e.id, label: e.nombre }))}
-        />
-        <Select
-          placeholder="Tipo unidad"
-          value={filtros.tipoUnidad}
-          onChange={v => onChange({ ...filtros, tipoUnidad: v })}
-          allowClear size="small" style={{ width: 140 }}
-          options={[{ value: 'BODEGA', label: 'Bodega' }, { value: 'ESTACIONAMIENTO', label: 'Estacionamiento' }]}
-        />
-        <Input
-          placeholder="Campaña"
-          value={filtros.campana || ''}
-          onChange={e => onChange({ ...filtros, campana: e.target.value || undefined })}
-          allowClear size="small" style={{ width: 160 }}
-        />
-        <DatePicker.RangePicker
-          placeholder={['Ingreso desde', 'hasta']}
-          size="small" style={{ width: 230 }}
-          value={filtros._rango || null}
-          onChange={(dates) => onChange({
-            ...filtros,
-            _rango: dates,
-            desde: dates?.[0]?.startOf('day').toISOString(),
-            hasta: dates?.[1]?.endOf('day').toISOString()
-          })}
-        />
-        {esGerenciaOJV && (
-          <InputNumber
-            placeholder="Días sin actividad"
-            value={filtros.sinActividad}
-            onChange={v => onChange({ ...filtros, sinActividad: v || undefined })}
-            min={1} max={365} size="small" style={{ width: 160 }}
-            addonAfter="días"
-          />
-        )}
+        {busqueda}
+        {resto}
       </div>
     </Card>
   )
@@ -157,6 +202,7 @@ function FiltrosLeads({ filtros, onChange, vendedores, edificios, esGerenciaOJV,
 // ─── Drawer de vista previa del lead ─────────────────────────────
 function LeadPreviewDrawer({ leadId, onClose }) {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
 
   const { data: lead, isLoading } = useQuery({
     queryKey: ['lead', leadId],
@@ -213,7 +259,7 @@ function LeadPreviewDrawer({ leadId, onClose }) {
     <Drawer
       open={!!leadId}
       onClose={onClose}
-      width={420}
+      width={isMobile ? '100%' : 420}
       title={
         isLoading ? 'Cargando...' : (
           <Space>
@@ -288,7 +334,7 @@ function LeadPreviewDrawer({ leadId, onClose }) {
 }
 
 // ─── Tarjeta del Kanban (draggable) ─────────────────────────────
-const LeadCard = React.memo(function LeadCard({ lead, onPreview, seleccionado, onToggle }) {
+const LeadCard = React.memo(function LeadCard({ lead, onPreview, seleccionado, onToggle, isMobile }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: lead.id })
 
   return (
@@ -296,7 +342,7 @@ const LeadCard = React.memo(function LeadCard({ lead, onPreview, seleccionado, o
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      style={{ opacity: isDragging ? 0.4 : 1, touchAction: 'none', marginBottom: 8 }}
+      style={{ opacity: isDragging ? 0.4 : 1, touchAction: isMobile ? 'manipulation' : 'none', marginBottom: 8 }}
     >
       <Card
         size="small"
@@ -364,7 +410,7 @@ const LeadCard = React.memo(function LeadCard({ lead, onPreview, seleccionado, o
 })
 
 // ─── Columna del Kanban (droppable) ─────────────────────────────
-const KanbanColumn = React.memo(function KanbanColumn({ etapa, leads, total, onPreview, seleccion, onToggle, onToggleColumna }) {
+const KanbanColumn = React.memo(function KanbanColumn({ etapa, leads, total, onPreview, seleccion, onToggle, onToggleColumna, isMobile }) {
   const { setNodeRef, isOver } = useDroppable({ id: etapa })
   const masLeads = total - leads.length
   const nSel = leads.filter(l => seleccion.has(l.id)).length
@@ -398,7 +444,7 @@ const KanbanColumn = React.memo(function KanbanColumn({ etapa, leads, total, onP
       </div>
       <div className="kanban-col-body">
         {leads.map(lead => (
-          <LeadCard key={lead.id} lead={lead} onPreview={onPreview} seleccionado={seleccion.has(lead.id)} onToggle={onToggle} />
+          <LeadCard key={lead.id} lead={lead} onPreview={onPreview} seleccionado={seleccion.has(lead.id)} onToggle={onToggle} isMobile={isMobile} />
         ))}
         {masLeads > 0 && (
           <div style={{ textAlign: 'center', padding: '8px 4px', color: '#8c8c8c', fontSize: 12 }}>
@@ -527,9 +573,15 @@ function VistaKanban({ filtros, onPreview }) {
     onError: err => message.error(err.response?.data?.error || 'No se pudieron mover los leads')
   })
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+  // Escritorio: arrastrar con el mouse. Celular: mantener presionada la tarjeta
+  // ~¼ s para arrastrar, así el deslizamiento normal sigue moviendo el tablero.
+  const isMobile = useIsMobile()
+  const sensoresEscritorio = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensoresCelular = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } })
   )
+  const sensors = isMobile ? sensoresCelular : sensoresEscritorio
 
   const activeLead = activeId
     ? Object.values(kanban).flatMap(c => c.leads || []).find(l => l.id === activeId)
@@ -605,6 +657,7 @@ function VistaKanban({ filtros, onPreview }) {
             seleccion={seleccion}
             onToggle={toggleSeleccion}
             onToggleColumna={toggleColumna}
+            isMobile={isMobile}
           />
         ))}
       </div>
@@ -635,7 +688,7 @@ function VistaKanban({ filtros, onPreview }) {
     {seleccion.size > 0 && (
       <div style={{
         position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 1000,
-        display: 'flex', alignItems: 'center', gap: 12,
+        display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 12, whiteSpace: 'nowrap', maxWidth: 'calc(100vw - 16px)',
         background: '#1f2937', color: '#fff', borderRadius: 12, padding: '10px 16px',
         boxShadow: '0 10px 30px rgba(0,0,0,0.3)'
       }}>
@@ -716,6 +769,7 @@ function ModalAsignarMasivo({ open, onClose, selectedIds, vendedores, onSuccess 
 // ─── Vista Lista ────────────────────────────────────────────────
 function VistaLista({ filtros, onPreview, esGerenciaOJV, vendedores, selectedRowKeys, setSelectedRowKeys }) {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
 
   const params = {
     ...(filtros.search && { search: filtros.search }),
@@ -836,6 +890,8 @@ function VistaLista({ filtros, onPreview, esGerenciaOJV, vendedores, selectedRow
     },
   ]
 
+  if (isMobile) return <ListaMovil leads={leads} isLoading={isLoading} />
+
   return (
     <>
       {esGerenciaOJV && selectedRowKeys.length > 0 && (
@@ -891,6 +947,82 @@ function VistaLista({ filtros, onPreview, esGerenciaOJV, vendedores, selectedRow
         onSuccess={() => setSelectedRowKeys([])}
       />
     </>
+  )
+}
+
+// ─── Lista en celular: una tarjeta por lead, ordenada por última actividad ──
+const POR_PAGINA_MOVIL = 30
+
+function ListaMovil({ leads, isLoading }) {
+  const navigate = useNavigate()
+  const [visibles, setVisibles] = useState(POR_PAGINA_MOVIL)
+
+  const ordenados = useMemo(
+    () => [...leads].sort((a, b) => new Date(b.actualizadoEn || b.creadoEn) - new Date(a.actualizadoEn || a.creadoEn)),
+    [leads]
+  )
+
+  if (isLoading) return <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>
+  if (!ordenados.length) return <Text type="secondary" style={{ display: 'block', textAlign: 'center', padding: 32 }}>Sin leads</Text>
+
+  return (
+    <div>
+      <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+        {ordenados.length} lead{ordenados.length !== 1 ? 's' : ''}
+      </Text>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {ordenados.slice(0, visibles).map(lead => {
+          const ult = lead.actividades?.[0]
+          return (
+            <div
+              key={lead.id}
+              onClick={() => navigate(`/leads/${lead.id}`)}
+              style={{
+                background: lead.emailsNoLeidos > 0 ? '#fff7e6' : '#fff',
+                border: `1px solid ${lead.emailsNoLeidos > 0 ? '#ffd591' : '#e8edf3'}`,
+                borderRadius: 10, padding: '10px 12px', cursor: 'pointer',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Text strong style={{ fontSize: 15, display: 'block' }} ellipsis>
+                    {lead.contacto.nombre} {lead.contacto.apellido}
+                  </Text>
+                  <Text type="secondary" style={{ fontSize: 13 }}>
+                    {lead.contacto.telefono || lead.contacto.email || '—'}
+                  </Text>
+                </div>
+                <span onClick={e => e.stopPropagation()}><BotonFavorito leadId={lead.id} /></span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6, alignItems: 'center' }}>
+                <Tag color={ETAPA_COLOR[lead.etapa]} style={{ margin: 0 }}>{ETAPA_LABEL[lead.etapa] || lead.etapa}</Tag>
+                {lead.emailsNoLeidos > 0 && (
+                  <Tag color="orange" icon={<MailOutlined />} style={{ margin: 0 }}>{lead.emailsNoLeidos}</Tag>
+                )}
+                {lead.unidadInteres && (
+                  <Text style={{ fontSize: 12, color: '#1677ff' }}>
+                    {lead.unidadInteres.edificio?.nombre} · {lead.unidadInteres.tipo === 'BODEGA' ? 'B' : 'E'}{lead.unidadInteres.numero}
+                  </Text>
+                )}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 6, fontSize: 12, color: '#8c8c8c' }}>
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {ult ? <><span style={{ color: TIPO_COLOR_MAP[ult.tipo] }}>{TIPO_ICON[ult.tipo]}</span> {ult.descripcion}</> : (lead.vendedor ? `${lead.vendedor.nombre} ${lead.vendedor.apellido}` : 'Sin actividad')}
+                </span>
+                <span style={{ flexShrink: 0 }}>
+                  {formatDistanceToNow(new Date(lead.actualizadoEn || lead.creadoEn), { addSuffix: false, locale: es })}
+                </span>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {visibles < ordenados.length && (
+        <Button block style={{ marginTop: 12 }} onClick={() => setVisibles(v => v + POR_PAGINA_MOVIL)}>
+          Ver más ({ordenados.length - visibles} restantes)
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -970,12 +1102,15 @@ function ModalNuevoLead({ open, onClose }) {
 
 // ─── Página principal ───────────────────────────────────────────
 export default function Leads() {
-  const [vista, setVista] = useState('kanban')
+  const isMobile = useIsMobile()
+  // En celular parte en la lista de tarjetas: el kanban de 20 etapas no cabe
+  const [vista, setVista] = useState(() => (window.matchMedia('(max-width: 767px)').matches ? 'lista' : 'kanban'))
   const [modalNuevo, setModalNuevo] = useState(false)
   const [filtros, setFiltros] = useState({})
   const [previewId, setPreviewId] = useState(null)
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
   const { esGerenciaOJV } = useAuth()
+  const navigate = useNavigate()
 
   const { data: vendedores = [] } = useQuery({
     queryKey: ['usuarios-vendedores'],
@@ -993,13 +1128,24 @@ export default function Leads() {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
-        <Title level={4} style={{ margin: 0 }}>Leads & Pipeline</Title>
+        <Title level={4} style={{ margin: 0 }}>{isMobile ? 'Leads' : 'Leads & Pipeline'}</Title>
+        {isMobile && (
+          <Segmented
+            value={vista}
+            onChange={(v) => { setVista(v); setSelectedRowKeys([]) }}
+            options={[
+              { value: 'lista', icon: <UnorderedListOutlined /> },
+              { value: 'kanban', icon: <AppstoreOutlined /> },
+            ]}
+            style={{ marginLeft: 'auto' }}
+          />
+        )}
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalNuevo(true)}>
-          Nuevo Lead
+          {isMobile ? 'Nuevo' : 'Nuevo Lead'}
         </Button>
       </div>
 
-      <div style={{ marginBottom: 12 }}>
+      <div style={{ marginBottom: 12, display: isMobile ? 'none' : 'block' }}>
         <Segmented
           value={vista}
           onChange={(v) => { setVista(v); setSelectedRowKeys([]) }}
@@ -1020,7 +1166,7 @@ export default function Leads() {
       />
 
       {vista === 'kanban'
-        ? <VistaKanban filtros={filtros} onPreview={setPreviewId} />
+        ? <VistaKanban filtros={filtros} onPreview={isMobile ? (leadId) => navigate(`/leads/${leadId}`) : setPreviewId} />
         : <VistaLista
             filtros={filtros}
             onPreview={setPreviewId}

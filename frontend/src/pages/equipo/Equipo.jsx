@@ -107,7 +107,7 @@ function ModalModulos({ open, onClose, usuario }) {
       ]}
       width={520}
     >
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 24px', marginTop: 16 }}>
+      <div className="grid-movil-1" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 24px', marginTop: 16 }}>
         {SECCIONES_MODULOS.map(sec => (
           <div key={sec.label}>
             <div style={{ fontWeight: 600, fontSize: 12, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 8 }}>
