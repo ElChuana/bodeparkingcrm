@@ -4,6 +4,7 @@
 //   POST /api/public/voz/rellamada      → "llámame el jueves": LLAMADA futura en el calendario del vendedor
 //   POST /api/public/voz/post-llamada   → webhook post-llamada: deja el resumen
 //                                          de CADA llamada en el lead (Actividad LLAMADA)
+//   POST /api/public/voz/enviar-info    → "mándamelo por correo/WhatsApp": info de proyectos y precios
 //   POST /api/public/voz/agendar        → agenda la reunión: identifica al cliente
 //                                          por TELÉFONO y delega en /webhooks/webinar
 // Los rangos de precio salen de GET /disponibilidad: no se duplican aquí.
@@ -17,7 +18,10 @@ const {
   etapaTrasLlamada, ETIQUETA_RESULTADO, necesitaSeguimiento, proximoSeguimiento,
 } = require('../lib/voz')
 const { splitNombre, parsearFechaHoraCita } = require('../lib/webinar')
-const { webhookWebinar } = require('./publicController')
+const { webhookWebinar, calcularDisponibilidad } = require('./publicController')
+const { filasInfo, resumenWhatsapp, correoInfo, normalizarCorreo } = require('../lib/infoCliente')
+const { enviarEmail } = require('../lib/mailer')
+const { enviarPlantillaInfo } = require('../lib/whatsapp')
 const { vincularCampana } = require('../lib/campanas')
 const { clasificarLlamada } = require('../lib/clasificarLlamada')
 const { enviarPrimerContacto } = require('../lib/whatsapp')
@@ -218,6 +222,73 @@ const rellamada = async (req, res) => {
   }
 }
 
+// ─── POST /api/public/voz/enviar-info ─────────────────────────────
+// Herramienta `enviar_informacion` de Marcela: el cliente pidió que le manden
+// la info ("mándamelo por correo / por WhatsApp").
+// Body: telefono, telefono_entrante, canal ('correo'|'whatsapp'), correo (opcional,
+// el que dictó el cliente), interes ('bodega'|'estacionamiento'|'ambos').
+// Correo: Resend, desde el correo del vendedor (o Felix) con Reply-To al buzón del
+// lead → la respuesta del cliente cae en el CRM. WhatsApp: plantilla aprobada
+// WHATSAPP_PLANTILLA_INFO (si no está configurada responde ok:false para que
+// Marcela ofrezca el correo). Idempotente: no repite el mismo canal en 10 min.
+const enviarInfo = async (req, res) => {
+  const body = req.body || {}
+  try {
+    const encontrado = await buscarPorTelefonos(telefonosCandidatos({ called_number: body.telefono, caller_id: body.telefono_entrante }))
+    if (!encontrado?.lead) return res.status(404).json({ ok: false, error: 'No encontré el lead de este teléfono.' })
+    const { lead, contacto } = encontrado
+    const canal = /whats|wsp|wasap/i.test(String(body.canal || '')) ? 'whatsapp' : 'correo'
+    const marca = `[Marcela-info-${canal}]`
+
+    const reciente = await prisma.actividad.findFirst({
+      where: { leadId: lead.id, descripcion: { contains: marca }, creadoEn: { gte: new Date(Date.now() - 10 * 60_000) } },
+      select: { id: true },
+    })
+    if (reciente) return res.json({ ok: true, yaEnviado: true, mensaje: `La información ya se envió por ${canal}.` })
+
+    const interes = body.interes || lead.unidadInteres?.tipo || 'ambos'
+    const filas = filasInfo(await calcularDisponibilidad({}), interes)
+    const responsable = lead.vendedorId || VENDEDOR_FALLBACK_ID
+
+    if (canal === 'correo') {
+      const dictado = body.correo ? normalizarCorreo(body.correo) : null
+      if (body.correo && !dictado) return res.status(400).json({ ok: false, error: 'El correo no parece válido. Pídele que lo repita letra por letra.' })
+      const para = dictado || normalizarCorreo(contacto.email)
+      if (!para) return res.status(400).json({ ok: false, error: 'No tengo correo de este cliente. Pídeselo.' })
+      // Guardar el correo dictado si el contacto no tenía
+      if (dictado && !contacto.email) await prisma.contacto.update({ where: { id: contacto.id }, data: { email: dictado } }).catch(() => {})
+
+      const proxima = await prisma.visita.findFirst({
+        where: { leadId: lead.id, fechaHora: { gt: new Date() } }, orderBy: { fechaHora: 'asc' }, select: { fechaHora: true },
+      })
+      const { asunto, html, texto } = correoInfo({ nombre: contacto.nombre, filas, reunion: proxima ? textoFechaChile(proxima.fechaHora) : null })
+      const remitente = await prisma.usuario.findUnique({ where: { id: responsable }, select: { smtpEmail: true } })
+        || await prisma.usuario.findUnique({ where: { id: VENDEDOR_FALLBACK_ID }, select: { smtpEmail: true } })
+      const de = remitente?.smtpEmail ? `BodeParking <${remitente.smtpEmail}>` : undefined
+      const replyTo = process.env.INBOUND_DOMAIN ? `lead-${lead.id}@${process.env.INBOUND_DOMAIN}` : undefined
+      const r = await enviarEmail({ para, asunto, html, texto, smtpEmail: de, replyTo })
+      await prisma.emailConversacion.create({
+        data: { leadId: lead.id, messageId: r?.id || null, direction: 'ENVIADO', asunto, cuerpo: html, de: de || 'BodeParking', para, cc: [], bcc: [], leido: true },
+      }).catch(e => console.error('[Voz enviar-info] emailConversacion', e.message))
+      await prisma.actividad.create({
+        data: { leadId: lead.id, tipo: 'EMAIL', descripcion: `📧 Marcela (IA) envió la información de proyectos y precios a ${para} (lo pidió el cliente) ${marca}` },
+      })
+      return res.json({ ok: true, canal, destino: para, mensaje: `Información enviada al correo ${para}.` })
+    }
+
+    // WhatsApp
+    const r = await enviarPlantillaInfo({ contacto, lead, resumen: resumenWhatsapp(filas) })
+    if (!r.ok) return res.json({ ok: false, canal, error: r.error })
+    await prisma.actividad.create({
+      data: { leadId: lead.id, tipo: 'WHATSAPP', descripcion: `💬 Marcela (IA) envió por WhatsApp la información de proyectos y precios al +${r.destino} (lo pidió el cliente) ${marca}` },
+    })
+    res.json({ ok: true, canal, mensaje: 'Información enviada por WhatsApp.' })
+  } catch (err) {
+    console.error('[Voz enviar-info]', err)
+    res.status(500).json({ ok: false, error: 'No se pudo enviar la información.' })
+  }
+}
+
 // LLAMADA futura en el calendario del vendedor asignado (o Felix). Idempotente por conversación.
 async function crearSeguimientoVendedor({ lead, contacto }, clasif, convId) {
   const marca = `[seguimiento ${convId || 's/id'}]`
@@ -391,4 +462,4 @@ const postLlamada = async (req, res) => {
   }
 }
 
-module.exports = { inicio, agendar, horarios, rellamada, postLlamada, soloKeyVoz, moverEtapaPorLlamada, crearSeguimientoVendedor }
+module.exports = { inicio, agendar, horarios, rellamada, enviarInfo, postLlamada, soloKeyVoz, moverEtapaPorLlamada, crearSeguimientoVendedor }

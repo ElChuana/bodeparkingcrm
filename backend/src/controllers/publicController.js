@@ -595,9 +595,8 @@ const webhookWebinar = async (req, res) => {
 // Solo: por edificio+tipo → cantidad disponible + rango de m2 + rango de precioUF de venta.
 // Requiere key de lectura (bloquearSoloEscritura). Incluye el rango en pesos con la UF vigente.
 // Filtros opcionales: ?tipo=BODEGA|ESTACIONAMIENTO  ?comuna=<texto>  ?edificio=<texto>
-const disponibilidad = async (req, res) => {
-  try {
-    const { tipo, comuna, edificio } = req.query
+// Cálculo reutilizable (también lo usa /voz/enviar-info para el correo/WhatsApp con la info)
+async function calcularDisponibilidad({ tipo, comuna, edificio } = {}) {
     const tipoNorm = typeof tipo === 'string' ? tipo.toUpperCase().trim() : null
     const tipoFiltro = ['BODEGA', 'ESTACIONAMIENTO'].includes(tipoNorm) ? tipoNorm : null
 
@@ -674,7 +673,12 @@ const disponibilidad = async (req, res) => {
     for (const x of resumen) x.precioCLP = enPesos(x.precioUF)
     for (const e of Object.values(porEdificio)) for (const u of e.unidades) u.precioCLP = enPesos(u.precioUF)
 
-    res.json({ ok: true, valorUF: uf, resumen, edificios: Object.values(porEdificio) })
+    return { ok: true, valorUF: uf, resumen, edificios: Object.values(porEdificio) }
+}
+
+const disponibilidad = async (req, res) => {
+  try {
+    res.json(await calcularDisponibilidad(req.query))
   } catch (err) {
     console.error('[API Pública disponibilidad]', err)
     res.status(500).json({ error: 'Error al consultar disponibilidad.' })
@@ -719,4 +723,4 @@ const eliminarKey = async (req, res) => {
   }
 }
 
-module.exports = { crearLead, disponibilidad, webhookWebinar, listarKeys, crearKey, desactivarKey, eliminarKey }
+module.exports = { crearLead, disponibilidad, calcularDisponibilidad, webhookWebinar, listarKeys, crearKey, desactivarKey, eliminarKey }

@@ -112,4 +112,41 @@ async function enviarPrimerContacto(leadId, motivo, desde = new Date(Date.now() 
   }
 }
 
-module.exports = { MARCA_WA, whatsappUserId, cuerpoPlantilla, enviarPrimerContacto }
+// ─── Plantilla con la información (la pide el cliente en una llamada) ─────
+// WHATSAPP_PLANTILLA_INFO = nombre de la plantilla aprobada por Meta, con
+// {{1}} = primer nombre y {{2}} = resumen de proyectos y precios (una línea).
+// Sin la variable configurada no se envía nada (Marcela ofrece el correo).
+function cuerpoPlantillaInfo({ contacto, lead, resumen }) {
+  const b = cuerpoPlantilla({ contacto, lead })
+  b.template_name = process.env.WHATSAPP_PLANTILLA_INFO
+  b.template_params = [{ type: 'body', parameters: [
+    { type: 'text', text: primerNombre(contacto?.nombre) || 'hola' },
+    { type: 'text', text: resumen || 'te cuento los proyectos disponibles por aquí' },
+  ] }]
+  return b
+}
+
+async function enviarPlantillaInfo({ contacto, lead, resumen }) {
+  if (!process.env.WHATSAPP_PLANTILLA_INFO || !process.env.ELEVENLABS_API_KEY || !process.env.ELEVENLABS_WHATSAPP_PHONE_NUMBER_ID) {
+    return { ok: false, error: 'El envío por WhatsApp todavía no está habilitado. Ofrécele mandarla por correo.' }
+  }
+  const body = cuerpoPlantillaInfo({ contacto, lead, resumen })
+  if (!body.whatsapp_user_id) return { ok: false, error: 'Este número no es un celular chileno con WhatsApp. Ofrécele el correo.' }
+  try {
+    const r = await fetch('https://api.elevenlabs.io/v1/convai/whatsapp/outbound-message', {
+      method: 'POST',
+      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    })
+    const d = await r.json().catch(() => ({}))
+    if (r.ok && d.conversation_id) return { ok: true, destino: body.whatsapp_user_id, conversationId: d.conversation_id }
+    console.error('[WhatsApp info]', r.status, JSON.stringify(d).slice(0, 300))
+    return { ok: false, error: 'No se pudo enviar por WhatsApp. Ofrécele mandarla por correo.' }
+  } catch (err) {
+    console.error('[WhatsApp info]', err.message)
+    return { ok: false, error: 'No se pudo enviar por WhatsApp. Ofrécele mandarla por correo.' }
+  }
+}
+
+module.exports = { MARCA_WA, whatsappUserId, cuerpoPlantilla, cuerpoPlantillaInfo, enviarPrimerContacto, enviarPlantillaInfo }

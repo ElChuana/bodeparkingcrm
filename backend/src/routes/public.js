@@ -8,7 +8,7 @@ const {
   crearLead, disponibilidad, webhookWebinar,
   listarKeys, crearKey, desactivarKey, eliminarKey,
 } = require('../controllers/publicController')
-const { inicio: vozInicio, agendar: vozAgendar, horarios: vozHorarios, rellamada: vozRellamada, postLlamada: vozPostLlamada, soloKeyVoz } = require('../controllers/vozController')
+const { inicio: vozInicio, agendar: vozAgendar, horarios: vozHorarios, rellamada: vozRellamada, enviarInfo: vozEnviarInfo, postLlamada: vozPostLlamada, soloKeyVoz } = require('../controllers/vozController')
 
 // Tope por API Key (o por IP si la key es inválida). Holgado frente al tráfico
 // real —decenas de requests/hora— pero corta un flood con la key filtrada.
@@ -31,6 +31,7 @@ router.post('/voz/inicio',       logIntegracion, autenticarApiKey, bloquearSoloE
 router.post('/voz/agendar',      logIntegracion, autenticarApiKey, soloKeyVoz, limiteEscritura, vozAgendar)
 router.post('/voz/horarios',     logIntegracion, autenticarApiKey, bloquearSoloEscritura, soloKeyVoz, limiteLectura, vozHorarios)
 router.post('/voz/rellamada',    logIntegracion, autenticarApiKey, soloKeyVoz, limiteEscritura, vozRellamada)
+router.post('/voz/enviar-info',  logIntegracion, autenticarApiKey, soloKeyVoz, limiteEscritura, vozEnviarInfo)
 router.post('/voz/post-llamada', logIntegracion, limiteEscritura, vozPostLlamada)
 
 // Gestión de API Keys (requiere JWT normal, solo gerencia)
